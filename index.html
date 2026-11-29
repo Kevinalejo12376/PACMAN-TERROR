@@ -423,10 +423,12 @@
         <button class="btn btn-crimson" style="pointer-events:auto;" id="btn-close-cctv">Cerrar Cámaras [ESC]</button>
       </div>
       <div class="cctv-controls">
-        <button class="btn btn-slate" data-cam="0">CAM 1 · Piso 1 Lobby</button>
-        <button class="btn btn-slate" data-cam="1">CAM 2 · Escaleras Oeste</button>
-        <button class="btn btn-slate" data-cam="2">CAM 3 · Piso 2 SOC / Hub</button>
-        <button class="btn btn-slate" data-cam="3">CAM 4 · Piso 3 Data Center</button>
+        <button class="btn btn-slate" data-cam="0">CAM 1 · P1 Lobby</button>
+        <button class="btn btn-slate" data-cam="1">CAM 2 · Escaleras</button>
+        <button class="btn btn-slate" data-cam="2">CAM 3 · P2 SOC</button>
+        <button class="btn btn-slate" data-cam="3">CAM 4 · P3 Data Center</button>
+        <button class="btn btn-slate" data-cam="4">CAM 5 · P2 Pasillo Labs</button>
+        <button class="btn btn-slate" data-cam="5">CAM 6 · P3 Bóveda</button>
       </div>
     </div>
   </div>
@@ -748,8 +750,16 @@
     [0.55, 0.18, 0.12]  // Pelirrojo
   ];
 
+  const HAIR_NAMES = [
+    'Corto Clásico',
+    'Largo Suelto',
+    'Coleta / Recogido',
+    'Despeinado / Spiky',
+    'Media Melena / Bob'
+  ];
+
   // =========================================================================
-  // 2. AUDIO SINTÉTICO TECH
+  // 2. AUDIO SINTÉTICO TECH (PASOS, ADVERTENCIAS, SABOTAJES Y ALERTAS)
   // =========================================================================
   class CyberAudio {
     constructor() { this.ctx = null; this.stepToggle = false; }
@@ -760,36 +770,74 @@
     }
     beep(freq = 660, dur = 0.08, type = 'sine', vol = 0.12) {
       if (!this.ctx) return;
-      const now = this.ctx.currentTime;
-      const osc = this.ctx.createOscillator();
-      const g = this.ctx.createGain();
-      osc.type = type;
-      osc.frequency.setValueAtTime(freq, now);
-      g.gain.setValueAtTime(vol, now);
-      g.gain.exponentialRampToValueAtTime(0.001, now + dur);
-      osc.connect(g); g.connect(this.ctx.destination);
-      osc.start(now); osc.stop(now + dur + 0.02);
+      try {
+        const now = this.ctx.currentTime;
+        const osc = this.ctx.createOscillator();
+        const g = this.ctx.createGain();
+        osc.type = type;
+        osc.frequency.setValueAtTime(freq, now);
+        g.gain.setValueAtTime(Math.max(0.002, vol), now);
+        g.gain.exponentialRampToValueAtTime(0.001, now + dur);
+        osc.connect(g); g.connect(this.ctx.destination);
+        osc.start(now); osc.stop(now + dur + 0.02);
+      } catch (_) {}
     }
-    step() {
+    step(vol = 0.075, pitchMul = 1) {
       if (!this.ctx) return;
       this.stepToggle = !this.stepToggle;
-      this.beep(this.stepToggle ? 110 : 95, 0.055, 'triangle', 0.075);
+      this.beep((this.stepToggle ? 115 : 96) * pitchMul, 0.055, 'triangle', vol);
+    }
+    uiClick() {
+      this.beep(760, 0.035, 'sine', 0.06);
     }
     taskDone() {
       this.beep(523, 0.08, 'triangle', 0.14);
       setTimeout(() => this.beep(659, 0.08, 'triangle', 0.14), 80);
       setTimeout(() => this.beep(784, 0.16, 'triangle', 0.15), 160);
     }
+    patchDone() {
+      this.beep(440, 0.07, 'sine', 0.13);
+      setTimeout(() => this.beep(587, 0.08, 'sine', 0.13), 75);
+      setTimeout(() => this.beep(880, 0.15, 'triangle', 0.14), 150);
+    }
     alarm() {
       this.beep(440, 0.16, 'sawtooth', 0.14);
       setTimeout(() => this.beep(330, 0.20, 'sawtooth', 0.14), 170);
     }
     hackAlert() {
-      this.beep(220, 0.12, 'sawtooth', 0.18);
-      setTimeout(() => this.beep(140, 0.20, 'square', 0.16), 90);
+      this.beep(240, 0.11, 'sawtooth', 0.18);
+      setTimeout(() => this.beep(165, 0.14, 'square', 0.16), 95);
+      setTimeout(() => this.beep(125, 0.22, 'sawtooth', 0.15), 210);
+    }
+    warnLowDefense() {
+      this.beep(580, 0.09, 'sawtooth', 0.12);
+      setTimeout(() => this.beep(420, 0.14, 'sawtooth', 0.12), 110);
+    }
+    sabotageTick(kind) {
+      if (kind === 'breach') {
+        this.beep(820, 0.08, 'square', 0.11);
+        setTimeout(() => this.beep(620, 0.08, 'square', 0.09), 90);
+      } else if (kind === 'lights') {
+        this.beep(140, 0.14, 'sawtooth', 0.05);
+      } else if (kind === 'comms') {
+        this.beep(980, 0.04, 'triangle', 0.045);
+      }
+    }
+    meetingSiren() {
+      this.beep(520, 0.16, 'sawtooth', 0.16);
+      setTimeout(() => this.beep(780, 0.18, 'sawtooth', 0.16), 160);
+      setTimeout(() => this.beep(520, 0.22, 'sawtooth', 0.14), 340);
+    }
+    victory() {
+      [523, 659, 784, 1046].forEach((f, i) => setTimeout(() => this.beep(f, 0.18, 'triangle', 0.15), i * 110));
+    }
+    defeat() {
+      [330, 277, 220, 165].forEach((f, i) => setTimeout(() => this.beep(f, 0.22, 'sawtooth', 0.14), i * 140));
     }
   }
   const sfx = new CyberAudio();
+  window.addEventListener('pointerdown', () => sfx.init(), { passive: true });
+  window.addEventListener('keydown', () => sfx.init(), { passive: true });
 
   // =========================================================================
   // 3. MOTOR 3D WEBGL2 (EDIFICIO DE 3 PISOS + NODOS HACKEADOS + AVATARES)
@@ -1241,17 +1289,29 @@
     addWorkstation(8.8, 6.4, 14.45, Math.PI, false, true);
     addWorkstation(11.2, 6.4, 14.45, Math.PI, true, true);
 
-    // === ESCALERAS CON PELDAÑOS 3D REALES Y BARANDALES ===
+    // === ESCALERAS CON PELDAÑOS 3D REALES, BASE SÓLIDA SIN HUECOS Y BARANDALES ===
     for (const r of RAMPS) {
       const steps = 12;
+      const lowBaseY = r.fLow * FLOOR_HEIGHT;
       for (let i = 0; i < steps; i++) {
         const t0 = i / steps, t1 = (i + 1) / steps;
         const sz0 = r.z0 + (r.z1 - r.z0) * t0;
         const sz1 = r.z0 + (r.z1 - r.z0) * t1;
         const sy = r.yAtZ0 + (r.yAtZ1 - r.yAtZ0) * ((t0 + t1) * 0.5);
         const zMin = Math.min(sz0, sz1), zMax = Math.max(sz0, sz1);
-        pushBox(rampBuf, r.x0 + 0.08, sy - 0.18, zMin, r.x1 - 0.08, sy + 0.02, zMax, 1, 1);
+        // Peldaño
+        pushBox(rampBuf, r.x0 + 0.08, sy - 0.16, zMin, r.x1 - 0.08, sy + 0.02, zMax, 1, 1);
+        // Estructura sólida debajo del peldaño hasta el piso inferior para cerrar huecos traseros
+        if (sy - 0.16 > lowBaseY + 0.05) {
+          pushBox(officeBuf, r.x0 + 0.08, lowBaseY, zMin, r.x1 - 0.08, sy - 0.16, zMax, 1, 1);
+        }
       }
+      // Muro trasero cerrado en el extremo alto de la escalera (desde el piso inferior hasta el piso superior)
+      const highZ = r.yAtZ0 > r.yAtZ1 ? r.z0 : r.z1;
+      const backZ0 = r.yAtZ0 > r.yAtZ1 ? highZ : highZ - 0.12;
+      const backZ1 = r.yAtZ0 > r.yAtZ1 ? highZ + 0.12 : highZ;
+      pushBox(officeBuf, r.x0, lowBaseY, backZ0, r.x1, r.fHigh * FLOOR_HEIGHT, backZ1, 1, 1);
+
       // Barandas metálicas inclinadas + postes laterales
       const minY = Math.min(r.yAtZ0, r.yAtZ1), maxY = Math.max(r.yAtZ0, r.yAtZ1);
       pushBox(metalBuf, r.x0, minY, r.z0, r.x0 + 0.07, maxY + 0.85, r.z1, 1, 1);
@@ -1491,27 +1551,29 @@
   function canOccupy3D(nx, curY, nz, rad = 0.27) {
     const minX = Math.floor(nx - rad), maxX = Math.floor(nx + rad);
     const minZ = Math.floor(nz - rad), maxZ = Math.floor(nz + rad);
+    const curFloor = curY < 1.6 ? 0 : curY < 4.8 ? 1 : 2;
 
-    // 1. Verificar si el jugador está dentro de una escalera o cruzando sus barandas
+    // 1. Verificar si el jugador está subiendo/bajando una escalera (sin teletransportarse por atrás)
     for (const r of RAMPS) {
       const minR = Math.min(r.yAtZ0, r.yAtZ1);
       const maxR = Math.max(r.yAtZ0, r.yAtZ1);
-      const inVerticalRange = curY >= minR - 0.65 && curY <= maxR + 0.65;
+      const inVerticalRange = curY >= minR - 0.55 && curY <= maxR + 0.55;
       const inZ = nz >= r.z0 && nz <= r.z1;
 
       if (inVerticalRange && inZ) {
         const innerLeft = r.x0 + 0.08 + rad;
         const innerRight = r.x1 - 0.08 - rad;
-        if (nx >= innerLeft && nx <= innerRight) {
-          const t = (nz - r.z0) / (r.z1 - r.z0);
-          const newY = r.yAtZ0 + (r.yAtZ1 - r.yAtZ0) * t;
+        const t = Math.max(0, Math.min(1, (nz - r.z0) / (r.z1 - r.z0)));
+        const newY = r.yAtZ0 + (r.yAtZ1 - r.yAtZ0) * t;
+
+        // Si está dentro del ancho de la escalera Y a una altura compatible con ese peldaño (nunca teletransporte)
+        if (nx >= innerLeft && nx <= innerRight && Math.abs(newY - curY) <= 0.72) {
           const newFloor = newY < 1.6 ? 0 : newY < 4.8 ? 1 : 2;
-          // Nunca atravesar paredes '#' en el piso correspondiente a la altura actual
           const checkFloor = newY < (minR + maxR) * 0.5 ? r.fLow : r.fHigh;
           for (let gz = minZ; gz <= maxZ; gz++) {
             for (let gx = minX; gx <= maxX; gx++) {
               if (isWallOnFloor(checkFloor, gx, gz)) {
-                return { ok: false, y: curY, floor: curY < 1.6 ? 0 : curY < 4.8 ? 1 : 2 };
+                return { ok: false, y: curY, floor: curFloor };
               }
             }
           }
@@ -1519,13 +1581,23 @@
         }
         // Si está a mitad de escalera (entre pisos), no puede atravesar las barandas laterales
         if (curY > minR + 0.28 && curY < maxR - 0.28 && nx + rad > r.x0 && nx - rad < r.x1) {
-          return { ok: false, y: curY, floor: curY < 1.6 ? 0 : curY < 4.8 ? 1 : 2 };
+          return { ok: false, y: curY, floor: curFloor };
+        }
+      }
+
+      // Bloquear completamente la parte trasera y el hueco debajo de la escalera en el piso inferior
+      if (curFloor === r.fLow && nx + rad > r.x0 && nx - rad < r.x1 && nz + rad > r.z0 && nz - rad < r.z1) {
+        const cz = Math.max(r.z0, Math.min(r.z1, nz));
+        const t = (cz - r.z0) / (r.z1 - r.z0);
+        const rampY = r.yAtZ0 + (r.yAtZ1 - r.yAtZ0) * t;
+        if (rampY > curY + 0.65) {
+          return { ok: false, y: curY, floor: curFloor };
         }
       }
     }
 
     // 2. Movimiento normal sobre un piso
-    const floor = curY < 1.6 ? 0 : curY < 4.8 ? 1 : 2;
+    const floor = curFloor;
     const targetY = floor * FLOOR_HEIGHT;
     if (hitsFurniture(floor, nx, nz, rad)) return { ok: false, y: curY, floor };
 
@@ -1542,12 +1614,14 @@
       for (let gx = minX; gx <= maxX; gx++) {
         if (isWallOnFloor(floor, gx, gz)) return { ok: false, y: curY, floor };
         if (FLOOR_MAPS[floor][gz][gx] === 'H') {
-          // Solo permitir cruzar el hueco 'H' exactamente por la boca de la escalera correspondiente
+          // Solo permitir cruzar el hueco 'H' exactamente por la boca superior de la escalera correspondiente
           let validRampMouth = false;
           for (const r of RAMPS) {
             if (floor === r.fHigh && gx >= r.x0 && gx < r.x1 && gz >= r.z0 && gz < r.z1) {
               if (nx >= r.x0 + 0.08 + rad && nx <= r.x1 - 0.08 - rad && nz >= r.z0 - 0.35 && nz <= r.z1 + 0.35) {
-                validRampMouth = true;
+                const t = Math.max(0, Math.min(1, (nz - r.z0) / (r.z1 - r.z0)));
+                const rampY = r.yAtZ0 + (r.yAtZ1 - r.yAtZ0) * t;
+                if (Math.abs(rampY - curY) <= 0.72) validRampMouth = true;
               }
             }
           }
@@ -1615,6 +1689,8 @@
     }
     isHost = true;
     roomCode = 'NX' + Math.floor(1000 + Math.random() * 9000);
+    clientConns = [];
+    players = players.filter(p => p.id === myId);
     if (peer) peer.destroy();
     setNetStatus('CONECTANDO...', '#fbbf24');
 
@@ -1625,15 +1701,17 @@
       document.getElementById('lbl-room-code').textContent = roomCode;
     });
     peer.on('connection', (conn) => {
-      conn.on('open', () => {
-        clientConns.push({ id: conn.peer, conn });
-        conn.on('data', (msg) => handleMessageFromClient(conn, msg));
-        conn.on('close', () => {
-          clientConns = clientConns.filter(c => c.conn !== conn);
-          players = players.filter(p => p.id !== conn.peer);
-          renderRoster();
-          broadcastLobby();
-        });
+      const registerConn = () => {
+        if (!clientConns.some(c => c.conn === conn)) clientConns.push({ id: conn.peer, conn });
+      };
+      if (conn.open) registerConn();
+      conn.on('open', registerConn);
+      conn.on('data', (msg) => handleMessageFromClient(conn, msg));
+      conn.on('close', () => {
+        clientConns = clientConns.filter(c => c.conn !== conn);
+        players = players.filter(p => p.id !== conn.peer);
+        renderRoster();
+        broadcastLobby();
       });
     });
     peer.on('error', (err) => {
@@ -1705,7 +1783,12 @@
       renderRoster(); broadcastLobby();
     } else if (msg.type === 'move') {
       const p = players.find(it => it.id === conn.peer);
-      if (p) { p.x = msg.x; p.y = msg.y; p.z = msg.z; p.floor = msg.floor; p.yaw = msg.yaw; p.moving = msg.moving; p.usingTablet = !!msg.usingTablet; }
+      if (p) {
+        p.tx = msg.x; p.ty = msg.y; p.tz = msg.z; p.tyaw = msg.yaw;
+        p.x = msg.x; p.y = msg.y; p.z = msg.z; p.floor = msg.floor; p.yaw = msg.yaw;
+        p.moving = !!msg.moving; p.usingTablet = !!msg.usingTablet;
+        if (p.rx === undefined) { p.rx = msg.x; p.ry = msg.y; p.rz = msg.z; p.ryaw = msg.yaw; }
+      }
     } else if (msg.type === 'taskDone') {
       completedTasksGlobal++;
       defensePct = Math.min(100, defensePct + 5);
@@ -1739,8 +1822,15 @@
     } else if (msg.type === 'state') {
       for (const sp of msg.players) {
         const local = players.find(p => p.id === sp.id);
-        if (local && local.id !== myId) Object.assign(local, sp);
-        else if (local && local.id === myId) local.activeAccount = sp.activeAccount;
+        if (local && local.id !== myId) {
+          local.tx = sp.x; local.ty = sp.y; local.tz = sp.z; local.tyaw = sp.yaw;
+          local.x = sp.x; local.y = sp.y; local.z = sp.z; local.yaw = sp.yaw;
+          local.floor = sp.floor; local.moving = !!sp.moving; local.usingTablet = !!sp.usingTablet;
+          local.activeAccount = sp.activeAccount; local.role = sp.role;
+          if (local.rx === undefined) { local.rx = sp.x; local.ry = sp.y; local.rz = sp.z; local.ryaw = sp.yaw; }
+        } else if (local && local.id === myId) {
+          local.activeAccount = sp.activeAccount;
+        }
       }
       hackedNodes = msg.hackedNodes;
       forensicClues = msg.forensicClues;
@@ -1781,7 +1871,8 @@
     players = players.filter(p => !p.isBot);
     updateLocalLobbyPlayer();
 
-    const targetTotal = soloForce ? 6 : Math.max(players.length, Number(document.getElementById('sel-bots').value) + 1);
+    const rawBots = Number(document.getElementById('sel-bots').value);
+    const targetTotal = soloForce ? 6 : Math.max(2, players.length, rawBots + 1);
     const usedColors = new Set(players.map(p => p.colorIdx));
 
     let botIdx = 0;
@@ -2884,12 +2975,14 @@
     document.getElementById('m-close').onclick = closeModal;
   }
 
-  // --- Cámaras CCTV ---
+  // --- Cámaras CCTV (todas en pasillos abiertos, sin apuntar a paredes) ---
   const CCTV_CAMS = [
-    { name: 'CAM 01: RECEPCIÓN Y LOBBY (PISO 1)', x: 6.5, y: 2.35, z: 14.2, tx: 10.5, ty: 0.4, tz: 11.0 },
-    { name: 'CAM 02: ESCALERAS OESTE (PISO 1↔2)', x: 2.0, y: 3.1,  z: 11.6, tx: 2.0,  ty: 1.5, tz: 7.5 },
-    { name: 'CAM 03: MESA SOC / AUDITORÍA (PISO 2)', x: 6.8, y: 5.5, z: 5.2, tx: 9.8, ty: 3.7, tz: 8.2 },
-    { name: 'CAM 04: DATA CENTER SERVIDORES (PISO 3)', x: 5.4, y: 8.8, z: 4.5, tx: 12.0, ty: 7.0, tz: 2.2 }
+    { name: 'CAM 01: RECEPCIÓN Y LOBBY (PISO 1)', x: 17.5, y: 2.55, z: 11.8, tx: 7.5,  ty: 0.75, tz: 11.2 },
+    { name: 'CAM 02: ESCALERAS OESTE (PISO 1↔2)', x: 3.8,  y: 2.45, z: 12.8, tx: 2.0,  ty: 1.25, tz: 8.2 },
+    { name: 'CAM 03: MESA SOC / AUDITORÍA (PISO 2)', x: 11.3, y: 5.75, z: 11.6, tx: 9.4,  ty: 3.85, tz: 7.4 },
+    { name: 'CAM 04: DATA CENTER SERVIDORES (PISO 3)', x: 17.4, y: 8.95, z: 3.5, tx: 6.0,  ty: 7.10, tz: 3.3 },
+    { name: 'CAM 05: PASILLO LABS Y SOC SUR (PISO 2)', x: 16.5, y: 5.75, z: 14.2, tx: 4.5,  ty: 3.85, tz: 14.2 },
+    { name: 'CAM 06: BÓVEDA CRIPTO Y ROUTERS (PISO 3)', x: 17.2, y: 8.95, z: 13.8, tx: 8.5,  ty: 7.20, tz: 13.0 }
   ];
 
   function openCCTV() {
@@ -2915,11 +3008,19 @@
   // =========================================================================
   // 10. HOST: NODOS HACKEADOS, PISTAS FORENSES, BOTS Y VOTACIONES
   // =========================================================================
-  function getFloorSuspectColors(floor) {
+  function getFloorSuspectColors(floor, hackerObj) {
     const cols = new Set();
     for (const entry of floorHistory[floor]) cols.add(entry.colorIdx);
     for (const p of players) {
       if (p.activeAccount && p.floor === floor) cols.add(p.colorIdx);
+    }
+    if (hackerObj) cols.add(hackerObj.colorIdx);
+
+    // Si solo hubo 1 color en el piso, triangulamos 1-2 sospechosos adicionales activos para ayudar a deducir sin delatar directamente
+    if (cols.size < 2) {
+      const others = players.filter(p => p.activeAccount && !cols.has(p.colorIdx));
+      others.sort((a, b) => Math.abs(a.floor - floor) - Math.abs(b.floor - floor));
+      for (const o of others.slice(0, 2)) cols.add(o.colorIdx);
     }
     return [...cols].map(idx => COLORS[idx % COLORS.length].name);
   }
@@ -2930,14 +3031,15 @@
     const hacker = players.find(p => p.id === hackerId);
     if (!t || !hacker) return;
 
-    const suspectColors = getFloorSuspectColors(t.floor);
+    const suspectColors = getFloorSuspectColors(t.floor, hacker);
+    const hairTrait = HAIR_NAMES[(hacker.hairStyle ?? 0) % HAIR_NAMES.length];
     hackedNodes[taskId] = {
-      taskId: t.id, floor: t.floor, x: t.x, z: t.z, label: t.label, suspectColors
+      taskId: t.id, floor: t.floor, x: t.x, z: t.z, label: t.label, suspectColors, hairTrait
     };
     defensePct = Math.max(0, defensePct - 15);
-    const alertMsg = `⚠ ALERTA SOC: Tráfico anómalo en ${t.label} (Piso ${t.floor + 1}). Defensa bajó a ${Math.round(defensePct)}%.`;
+    const alertMsg = `⚠ ALERTA SOC: Tráfico anómalo en ${t.label} (Piso ${t.floor + 1}). Defensa: ${Math.round(defensePct)}%.`;
     broadcastToClients({ type: 'toast', text: alertMsg });
-    showToast(alertMsg, 4000);
+    showToast(alertMsg, 4200);
     sfx.hackAlert();
     updateProgressHUD();
     checkWinConditions();
@@ -2950,18 +3052,17 @@
     defensePct = Math.min(100, defensePct + 6);
 
     const cleanerCol = COLORS[(cleanerColorIdx ?? 0) % COLORS.length].name;
-    const hasMulti = node.suspectColors && node.suspectColors.length >= 2;
-    const clue = hasMulti
-      ? `[Piso ${node.floor + 1}] Agente ${cleanerCol} parcheó ${node.label} (+6% def). Chaquetas detectadas: ${node.suspectColors.join(', ')}.`
-      : `[Piso ${node.floor + 1}] Agente ${cleanerCol} parcheó ${node.label} (+6% def). Señal sin testigos múltiples en el piso.`;
+    const hacker = players.find(p => p.role === 'hacker');
+    const escapeHint = hacker ? ` · Señal actual rastreada hacia Piso ${hacker.floor + 1}` : '';
+    const traitHint = node.hairTrait ? ` · Cámara térmica: cabello "${node.hairTrait}"` : '';
+    const clue = `[Piso ${node.floor + 1}] Agente ${cleanerCol} parcheó ${node.label} (+6% def). Sospechosos triangulados: ${node.suspectColors.join(', ')}${traitHint}${escapeHint}.`;
     forensicClues.unshift(clue);
     if (forensicClues.length > 6) forensicClues.pop();
 
-    const msg = hasMulti
-      ? `Nodo parcheado (+6% Defensa). Chaquetas en Piso ${node.floor + 1}: ${node.suspectColors.join(', ')}.`
-      : `Nodo parcheado en Piso ${node.floor + 1} (+6% Defensa).`;
+    const msg = `Pista forense (Piso ${node.floor + 1}): [${node.suspectColors.join(', ')}]${traitHint}`;
     broadcastToClients({ type: 'toast', text: msg });
-    showToast(msg, 4500);
+    showToast(msg, 5000);
+    sfx.patchDone();
     updateProgressHUD();
     checkWinConditions();
   }
@@ -2972,9 +3073,9 @@
     defensePct = Math.max(0, defensePct - 4);
     const hacker = players.find(p => p.role === 'hacker');
     if (hacker) {
-      const suspectColors = getFloorSuspectColors(hacker.floor);
-      const extra = suspectColors.length >= 2 ? ` Chaquetas en ese piso: ${suspectColors.join(', ')}.` : '';
-      forensicClues.unshift(`[Sabotaje: ${kind.toUpperCase()}] Señal originada en Piso ${hacker.floor + 1}.${extra}`);
+      const suspectColors = getFloorSuspectColors(hacker.floor, hacker);
+      const hairTrait = HAIR_NAMES[(hacker.hairStyle ?? 0) % HAIR_NAMES.length];
+      forensicClues.unshift(`[Sabotaje: ${kind.toUpperCase()}] Origen en Piso ${hacker.floor + 1}. Triangulación: ${suspectColors.join(', ')} · Cabello "${hairTrait}".`);
       if (forensicClues.length > 6) forensicClues.pop();
     }
     sfx.alarm();
@@ -2997,6 +3098,7 @@
       const msg = 'Sabotaje resuelto (+4% Defensa Corporativa).';
       broadcastToClients({ type: 'toast', text: msg });
       showToast(msg, 3200);
+      sfx.patchDone();
       updateProgressHUD();
     }
   }
@@ -3035,6 +3137,8 @@
     document.getElementById('banner-sub').textContent = sub;
     document.getElementById('btn-banner-return').style.display = 'inline-block';
     b.style.display = 'flex';
+    if (color === '#f43f5e') sfx.defeat();
+    else sfx.victory();
   }
 
   document.getElementById('btn-banner-return').onclick = () => {
@@ -3101,7 +3205,7 @@
 
     document.getElementById('meeting-overlay').style.display = 'flex';
     renderMeetingVotes();
-    sfx.alarm();
+    sfx.meetingSiren();
   }
 
   function renderMeetingVotes() {
@@ -3151,6 +3255,7 @@
   }
 
   function submitVote(targetId, targetName) {
+    sfx.uiClick();
     if (isHost) registerVote(myId, targetId);
     else hostConn.send({ type: 'vote', targetId });
     document.getElementById('vote-status').textContent = targetId === 'skip'
@@ -3189,16 +3294,21 @@
     log.appendChild(div);
     log.scrollTop = log.scrollHeight;
   }
-  document.getElementById('btn-send-chat').onclick = () => {
+  function sendAuditChat() {
     const inp = document.getElementById('inp-chat');
     const txt = inp.value.trim();
     if (!txt) return;
     inp.value = '';
     const me = players.find(p => p.id === myId);
     const label = `Agente ${COLORS[(me ? me.colorIdx : 0) % COLORS.length].name}`;
-    if (isHost) addChatMessage(label, txt, me.colorIdx);
-    else hostConn.send({ type: 'chat', sender: label, text: txt, colorIdx: me.colorIdx });
-  };
+    if (isHost) addChatMessage(label, txt, me ? me.colorIdx : 0);
+    else hostConn.send({ type: 'chat', sender: label, text: txt, colorIdx: me ? me.colorIdx : 0 });
+    sfx.uiClick();
+  }
+  document.getElementById('btn-send-chat').onclick = sendAuditChat;
+  document.getElementById('inp-chat').addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') { e.preventDefault(); sendAuditChat(); }
+  });
 
   function concludeMeeting() {
     if (phase !== 'meeting') return;
@@ -3272,10 +3382,19 @@
 
       let tx = b.botTarget.x, tz = b.botTarget.z;
       if (b.floor !== b.botTarget.floor) {
-        if (b.floor === 0 && b.botTarget.floor > 0) { tx = 2.0; tz = 6.6; }
-        else if (b.floor === 1 && b.botTarget.floor === 2) { tx = 2.0; tz = 1.6; }
-        else if (b.floor === 1 && b.botTarget.floor === 0) { tx = 2.0; tz = 11.4; }
-        else if (b.floor === 2 && b.botTarget.floor < 2) { tx = 2.0; tz = 6.4; }
+        if (b.floor === 0 && b.botTarget.floor > 0) {
+          if (b.x > 2.8 || b.x < 1.2 || b.z < 10.6) { tx = 2.0; tz = 11.5; }
+          else { tx = 2.0; tz = 6.6; }
+        } else if (b.floor === 1 && b.botTarget.floor === 2) {
+          if (b.x > 2.8 || b.x < 1.2 || b.z < 5.6) { tx = 2.0; tz = 6.4; }
+          else { tx = 2.0; tz = 1.6; }
+        } else if (b.floor === 1 && b.botTarget.floor === 0) {
+          if (b.x > 2.8 || b.x < 1.2 || b.z > 7.4) { tx = 2.0; tz = 6.6; }
+          else { tx = 2.0; tz = 11.4; }
+        } else if (b.floor === 2 && b.botTarget.floor < 2) {
+          if (b.x > 2.8 || b.x < 1.2 || b.z > 2.4) { tx = 2.0; tz = 1.6; }
+          else { tx = 2.0; tz = 6.4; }
+        }
       }
 
       const dx = tx - b.x, dz = tz - b.z;
@@ -3461,9 +3580,30 @@
       drawPart(mBoxUnit, texRamp, m4TRS(v.x, v.floor * FLOOR_HEIGHT + 0.03, v.z, 0, 0.75, 0.05, 0.75), [0.4, 0.9, 0.6], [0.05, 0.3, 0.15], 1);
     }
 
-    // Avatares Humanos 3D Realistas (ropa, rostro, cabello, extremidades, tablet - SIN nombres visibles)
+    // Avatares Humanos 3D Realistas (interpolación fluida 60 FPS + animación completa al caminar)
     for (const p of players) {
       if (!p.activeAccount || (p.id === myId && !cctvActive)) continue;
+
+      let px = p.x, py = p.y, pz = p.z, pyaw = p.yaw;
+      let deltaMove = 0;
+      if (p.id !== myId) {
+        const destX = p.tx ?? p.x, destY = p.ty ?? p.y, destZ = p.tz ?? p.z, destYaw = p.tyaw ?? p.yaw;
+        if (p.rx === undefined) { p.rx = destX; p.ry = destY; p.rz = destZ; p.ryaw = destYaw; }
+        deltaMove = Math.hypot(destX - p.rx, destZ - p.rz);
+        if (deltaMove > 4.5) {
+          p.rx = destX; p.ry = destY; p.rz = destZ; p.ryaw = destYaw;
+        } else {
+          p.rx += (destX - p.rx) * 0.25;
+          p.ry += (destY - p.ry) * 0.25;
+          p.rz += (destZ - p.rz) * 0.25;
+          let dyaw = destYaw - p.ryaw;
+          while (dyaw > Math.PI) dyaw -= Math.PI * 2;
+          while (dyaw < -Math.PI) dyaw += Math.PI * 2;
+          p.ryaw += dyaw * 0.28;
+        }
+        px = p.rx; py = p.ry; pz = p.rz; pyaw = p.ryaw;
+      }
+
       const col = COLORS[p.colorIdx % COLORS.length].rgb;
       const skin = SKIN_TONES[(p.skinIdx ?? (p.colorIdx % SKIN_TONES.length)) % SKIN_TONES.length];
       const hairCol = HAIR_COLORS[(p.hairColorIdx ?? (p.colorIdx % HAIR_COLORS.length)) % HAIR_COLORS.length];
@@ -3471,55 +3611,59 @@
       const pantsCol = [0.14, 0.17, 0.24];
       const shoeCol = [0.08, 0.09, 0.11];
 
-      const walkCycle = p.moving ? Math.sin(elapsed * 10) : 0;
-      const walkL = walkCycle * 0.10;
-      const walkR = -walkCycle * 0.10;
-      const faceYaw = -p.yaw + Math.PI / 2;
-      const fx = Math.cos(p.yaw), fz = Math.sin(p.yaw);
-      const rx = -Math.sin(p.yaw), rz = Math.cos(p.yaw);
+      const isWalking = !!p.moving || deltaMove > 0.015;
+      const walkPhase = elapsed * 10.5 + (p.colorIdx * 0.9);
+      const walkCycle = isWalking ? Math.sin(walkPhase) : 0;
+      const walkL = walkCycle * 0.16;
+      const walkR = -walkCycle * 0.16;
+      const bodyBob = isWalking ? Math.abs(Math.sin(walkPhase)) * 0.048 : Math.sin(elapsed * 2.4 + p.colorIdx) * 0.012;
+      const faceYaw = -pyaw + Math.PI / 2;
+      const fx = Math.cos(pyaw), fz = Math.sin(pyaw);
+      const rx = -Math.sin(pyaw), rz = Math.cos(pyaw);
 
-      // Zapatos y Pantalones (piernas)
-      drawPart(mHumanShoe, texOfficeWall, m4TRS(p.x + rx*0.10 + fx*walkL*0.6, p.y + 0.045, p.z + rz*0.10 + fz*walkL*0.6, faceYaw, 1,1,1), shoeCol, [0,0,0], 0);
-      drawPart(mHumanShoe, texOfficeWall, m4TRS(p.x - rx*0.10 + fx*walkR*0.6, p.y + 0.045, p.z - rz*0.10 + fz*walkR*0.6, faceYaw, 1,1,1), shoeCol, [0,0,0], 0);
-      drawPart(mHumanLeg,  texOfficeWall, m4TRS(p.x + rx*0.10 + fx*walkL*0.4, p.y + 0.38 + Math.max(0, walkL)*0.25, p.z + rz*0.10 + fz*walkL*0.4, faceYaw, 1,1,1), pantsCol, [0,0,0], 0);
-      drawPart(mHumanLeg,  texOfficeWall, m4TRS(p.x - rx*0.10 + fx*walkR*0.4, p.y + 0.38 + Math.max(0, walkR)*0.25, p.z - rz*0.10 + fz*walkR*0.4, faceYaw, 1,1,1), pantsCol, [0,0,0], 0);
+      // Zapatos y Pantalones (piernas con elevación de zancada)
+      drawPart(mHumanShoe, texOfficeWall, m4TRS(px + rx*0.10 + fx*walkL*0.85, py + 0.045 + Math.max(0, walkL)*0.22, pz + rz*0.10 + fz*walkL*0.85, faceYaw, 1,1,1), shoeCol, [0,0,0], 0);
+      drawPart(mHumanShoe, texOfficeWall, m4TRS(px - rx*0.10 + fx*walkR*0.85, py + 0.045 + Math.max(0, walkR)*0.22, pz - rz*0.10 + fz*walkR*0.85, faceYaw, 1,1,1), shoeCol, [0,0,0], 0);
+      drawPart(mHumanLeg,  texOfficeWall, m4TRS(px + rx*0.10 + fx*walkL*0.55, py + 0.38 + Math.max(0, walkL)*0.26, pz + rz*0.10 + fz*walkL*0.55, faceYaw, 1,1,1), pantsCol, [0,0,0], 0);
+      drawPart(mHumanLeg,  texOfficeWall, m4TRS(px - rx*0.10 + fx*walkR*0.55, py + 0.38 + Math.max(0, walkR)*0.26, pz - rz*0.10 + fz*walkR*0.55, faceYaw, 1,1,1), pantsCol, [0,0,0], 0);
 
-      // Cinturón, Chaqueta/Camisa, Cuello interior y Credencial
-      drawPart(mHumanBelt,   texOfficeWall, m4TRS(p.x, p.y + 0.69, p.z, faceYaw, 1,1,1), [0.10, 0.08, 0.07], [0,0,0], 0);
-      drawPart(mHumanTorso,  texOfficeWall, m4TRS(p.x, p.y + 0.96, p.z, faceYaw, 1,1,1), col, [0,0,0], 0);
-      drawPart(mHumanCollar, texOfficeWall, m4TRS(p.x + fx*0.105, p.y + 1.11, p.z + fz*0.105, faceYaw, 1,1,1), [0.92, 0.94, 0.98], [0,0,0], 0);
-      drawPart(mHumanBadge,  texOfficeWall, m4TRS(p.x + fx*0.115 + rx*0.11, p.y + 1.01, p.z + fz*0.115 + rz*0.11, faceYaw, 1,1,1), [0.85, 0.95, 1], [0.05, 0.25, 0.35], 0);
+      // Cinturón, Chaqueta/Camisa, Cuello interior y Credencial (con balanceo vertical al caminar)
+      drawPart(mHumanBelt,   texOfficeWall, m4TRS(px, py + 0.69 + bodyBob, pz, faceYaw, 1,1,1), [0.10, 0.08, 0.07], [0,0,0], 0);
+      drawPart(mHumanTorso,  texOfficeWall, m4TRS(px, py + 0.96 + bodyBob, pz, faceYaw, 1,1,1), col, [0,0,0], 0);
+      drawPart(mHumanCollar, texOfficeWall, m4TRS(px + fx*0.105, py + 1.11 + bodyBob, pz + fz*0.105, faceYaw, 1,1,1), [0.92, 0.94, 0.98], [0,0,0], 0);
+      drawPart(mHumanBadge,  texOfficeWall, m4TRS(px + fx*0.115 + rx*0.11, py + 1.01 + bodyBob, pz + fz*0.115 + rz*0.11, faceYaw, 1,1,1), [0.85, 0.95, 1], [0.05, 0.25, 0.35], 0);
 
-      // Brazos y manos (el derecho sostiene Tablet si usingTablet está activo)
-      const armLOff = walkR * 0.7;
-      const armROff = p.usingTablet ? 0.16 : walkL * 0.7;
-      const armRY   = p.usingTablet ? p.y + 1.03 : p.y + 0.98;
-      drawPart(mHumanArm,  texOfficeWall, m4TRS(p.x + rx*0.27 + fx*armLOff, p.y + 0.98, p.z + rz*0.27 + fz*armLOff, faceYaw, 1,1,1), col, [0,0,0], 0);
-      drawPart(mHumanHand, texOfficeWall, m4TRS(p.x + rx*0.27 + fx*armLOff, p.y + 0.74, p.z + rz*0.27 + fz*armLOff, faceYaw, 1,1,1), skin, [0,0,0], 0);
-      drawPart(mHumanArm,  texOfficeWall, m4TRS(p.x - rx*0.27 + fx*armROff, armRY, p.z - rz*0.27 + fz*armROff, faceYaw, 1,1,1), col, [0,0,0], 0);
-      drawPart(mHumanHand, texOfficeWall, m4TRS(p.x - rx*0.27 + fx*(armROff + (p.usingTablet ? 0.08 : 0)), armRY - 0.20, p.z - rz*0.27 + fz*(armROff + (p.usingTablet ? 0.08 : 0)), faceYaw, 1,1,1), skin, [0,0,0], 0);
+      // Brazos y manos en fase opuesta a las piernas (el derecho sostiene Tablet si usingTablet está activo)
+      const armLOff = walkR * 0.95;
+      const armROff = p.usingTablet ? 0.18 : walkL * 0.95;
+      const armLY   = py + 0.98 + bodyBob + Math.abs(walkR) * 0.08;
+      const armRY   = (p.usingTablet ? py + 1.03 : py + 0.98 + Math.abs(walkL) * 0.08) + bodyBob;
+      drawPart(mHumanArm,  texOfficeWall, m4TRS(px + rx*0.27 + fx*armLOff, armLY, pz + rz*0.27 + fz*armLOff, faceYaw, 1,1,1), col, [0,0,0], 0);
+      drawPart(mHumanHand, texOfficeWall, m4TRS(px + rx*0.27 + fx*armLOff*1.15, armLY - 0.24, pz + rz*0.27 + fz*armLOff*1.15, faceYaw, 1,1,1), skin, [0,0,0], 0);
+      drawPart(mHumanArm,  texOfficeWall, m4TRS(px - rx*0.27 + fx*armROff, armRY, pz - rz*0.27 + fz*armROff, faceYaw, 1,1,1), col, [0,0,0], 0);
+      drawPart(mHumanHand, texOfficeWall, m4TRS(px - rx*0.27 + fx*(armROff*1.15 + (p.usingTablet ? 0.08 : 0)), armRY - 0.20, pz - rz*0.27 + fz*(armROff*1.15 + (p.usingTablet ? 0.08 : 0)), faceYaw, 1,1,1), skin, [0,0,0], 0);
 
       if (p.usingTablet) {
-        drawPart(mTabletProp, texMonitorCode, m4TRS(p.x + fx*0.30, p.y + 1.00, p.z + fz*0.30, faceYaw, 1,1,1), [1, 0.6, 0.6], [0.85, 0.15, 0.25], 1);
+        drawPart(mTabletProp, texMonitorCode, m4TRS(px + fx*0.30, py + 1.00 + bodyBob, pz + fz*0.30, faceYaw, 1,1,1), [1, 0.6, 0.6], [0.85, 0.15, 0.25], 1);
       }
 
-      // Cuello, Cabeza, Orejas y Rostro detallado (ojos, pupilas, cejas, nariz, boca)
-      drawPart(mHumanNeck,  texOfficeWall, m4TRS(p.x, p.y + 1.26, p.z, faceYaw, 1,1,1), skin, [0,0,0], 0);
-      drawPart(mHumanHead,  texOfficeWall, m4TRS(p.x, p.y + 1.42, p.z, faceYaw, 1,1,1), skin, [0,0,0], 0);
-      drawPart(mHumanEar,   texOfficeWall, m4TRS(p.x + rx*0.13, p.y + 1.41, p.z + rz*0.13, faceYaw, 1,1,1), skin, [0,0,0], 0);
-      drawPart(mHumanEar,   texOfficeWall, m4TRS(p.x - rx*0.13, p.y + 1.41, p.z - rz*0.13, faceYaw, 1,1,1), skin, [0,0,0], 0);
+      // Cuello, Cabeza, Orejas y Rostro detallado
+      drawPart(mHumanNeck,  texOfficeWall, m4TRS(px, py + 1.26 + bodyBob, pz, faceYaw, 1,1,1), skin, [0,0,0], 0);
+      drawPart(mHumanHead,  texOfficeWall, m4TRS(px, py + 1.42 + bodyBob, pz, faceYaw, 1,1,1), skin, [0,0,0], 0);
+      drawPart(mHumanEar,   texOfficeWall, m4TRS(px + rx*0.13, py + 1.41 + bodyBob, pz + rz*0.13, faceYaw, 1,1,1), skin, [0,0,0], 0);
+      drawPart(mHumanEar,   texOfficeWall, m4TRS(px - rx*0.13, py + 1.41 + bodyBob, pz - rz*0.13, faceYaw, 1,1,1), skin, [0,0,0], 0);
 
-      drawPart(mHumanEye,   texOfficeWall, m4TRS(p.x + fx*0.118 + rx*0.055, p.y + 1.44, p.z + fz*0.118 + rz*0.055, faceYaw, 1,1,1), [0.96, 0.97, 0.99], [0,0,0], 0);
-      drawPart(mHumanEye,   texOfficeWall, m4TRS(p.x + fx*0.118 - rx*0.055, p.y + 1.44, p.z + fz*0.118 - rz*0.055, faceYaw, 1,1,1), [0.96, 0.97, 0.99], [0,0,0], 0);
-      drawPart(mHumanPupil, texOfficeWall, m4TRS(p.x + fx*0.123 + rx*0.055, p.y + 1.44, p.z + fz*0.123 + rz*0.055, faceYaw, 1,1,1), [0.10, 0.12, 0.16], [0,0,0], 0);
-      drawPart(mHumanPupil, texOfficeWall, m4TRS(p.x + fx*0.123 - rx*0.055, p.y + 1.44, p.z + fz*0.123 - rz*0.055, faceYaw, 1,1,1), [0.10, 0.12, 0.16], [0,0,0], 0);
-      drawPart(mHumanBrow,  texOfficeWall, m4TRS(p.x + fx*0.120 + rx*0.055, p.y + 1.475, p.z + fz*0.120 + rz*0.055, faceYaw, 1,1,1), hairCol, [0,0,0], 0);
-      drawPart(mHumanBrow,  texOfficeWall, m4TRS(p.x + fx*0.120 - rx*0.055, p.y + 1.475, p.z + fz*0.120 - rz*0.055, faceYaw, 1,1,1), hairCol, [0,0,0], 0);
-      drawPart(mHumanNose,  texOfficeWall, m4TRS(p.x + fx*0.128, p.y + 1.40, p.z + fz*0.128, faceYaw, 1,1,1), [skin[0]*0.9, skin[1]*0.86, skin[2]*0.84], [0,0,0], 0);
-      drawPart(mHumanMouth, texOfficeWall, m4TRS(p.x + fx*0.120, p.y + 1.345, p.z + fz*0.120, faceYaw, 1,1,1), [0.68, 0.34, 0.34], [0,0,0], 0);
+      drawPart(mHumanEye,   texOfficeWall, m4TRS(px + fx*0.118 + rx*0.055, py + 1.44 + bodyBob, pz + fz*0.118 + rz*0.055, faceYaw, 1,1,1), [0.96, 0.97, 0.99], [0,0,0], 0);
+      drawPart(mHumanEye,   texOfficeWall, m4TRS(px + fx*0.118 - rx*0.055, py + 1.44 + bodyBob, pz + fz*0.118 - rz*0.055, faceYaw, 1,1,1), [0.96, 0.97, 0.99], [0,0,0], 0);
+      drawPart(mHumanPupil, texOfficeWall, m4TRS(px + fx*0.123 + rx*0.055, py + 1.44 + bodyBob, pz + fz*0.123 + rz*0.055, faceYaw, 1,1,1), [0.10, 0.12, 0.16], [0,0,0], 0);
+      drawPart(mHumanPupil, texOfficeWall, m4TRS(px + fx*0.123 - rx*0.055, py + 1.44 + bodyBob, pz + fz*0.123 - rz*0.055, faceYaw, 1,1,1), [0.10, 0.12, 0.16], [0,0,0], 0);
+      drawPart(mHumanBrow,  texOfficeWall, m4TRS(px + fx*0.120 + rx*0.055, py + 1.475 + bodyBob, pz + fz*0.120 + rz*0.055, faceYaw, 1,1,1), hairCol, [0,0,0], 0);
+      drawPart(mHumanBrow,  texOfficeWall, m4TRS(px + fx*0.120 - rx*0.055, py + 1.475 + bodyBob, pz + fz*0.120 - rz*0.055, faceYaw, 1,1,1), hairCol, [0,0,0], 0);
+      drawPart(mHumanNose,  texOfficeWall, m4TRS(px + fx*0.128, py + 1.40 + bodyBob, pz + fz*0.128, faceYaw, 1,1,1), [skin[0]*0.9, skin[1]*0.86, skin[2]*0.84], [0,0,0], 0);
+      drawPart(mHumanMouth, texOfficeWall, m4TRS(px + fx*0.120, py + 1.345 + bodyBob, pz + fz*0.120, faceYaw, 1,1,1), [0.68, 0.34, 0.34], [0,0,0], 0);
 
       // Cabello
-      drawPart(hairMesh, texOfficeWall, m4TRS(p.x, p.y + 1.42, p.z, faceYaw, 1,1,1), hairCol, [0,0,0], 0);
+      drawPart(hairMesh, texOfficeWall, m4TRS(px, py + 1.42 + bodyBob, pz, faceYaw, 1,1,1), hairCol, [0,0,0], 0);
     }
   }
 
@@ -3595,6 +3739,9 @@
   let lastTime = performance.now();
   let netSyncTimer = 0;
   let logTimer = 0;
+  let warnAudioTimer = 0;
+  let sabAudioTimer = 0;
+  let remoteStepTimer = 0;
 
   function loop(now) {
     requestAnimationFrame(loop);
@@ -3607,6 +3754,38 @@
       if (meetingCooldown > 0) meetingCooldown = Math.max(0, meetingCooldown - dt);
 
       updateLocalPlayer(dt);
+      const me = players.find(p => p.id === myId);
+
+      // Sonidos de pasos cercanos de otros jugadores y alertas de defensa baja / sabotaje
+      remoteStepTimer += dt;
+      if (remoteStepTimer >= 0.34) {
+        remoteStepTimer = 0;
+        let closestDist = 999;
+        for (const p of players) {
+          if (p.id === myId || !p.activeAccount || !p.moving || p.floor !== cam.floor) continue;
+          const d = Math.hypot((p.rx ?? p.x) - cam.x, (p.rz ?? p.z) - cam.z);
+          if (d < closestDist) closestDist = d;
+        }
+        if (closestDist < 6.5) {
+          const vol = Math.max(0.015, (1 - closestDist / 6.5) * 0.075);
+          sfx.step(vol, 0.88);
+        }
+      }
+
+      if (defensePct <= 35) {
+        warnAudioTimer += dt;
+        if (warnAudioTimer >= 5.5) { warnAudioTimer = 0; sfx.warnLowDefense(); }
+      } else {
+        warnAudioTimer = 4.0;
+      }
+
+      if (sabotage.active) {
+        sabAudioTimer += dt;
+        const interval = sabotage.active === 'breach' ? 1.15 : 2.8;
+        if (sabAudioTimer >= interval) { sabAudioTimer = 0; sfx.sabotageTick(sabotage.active); }
+      } else {
+        sabAudioTimer = 1.0;
+      }
 
       if (isHost) {
         updateBots(dt);
@@ -3642,7 +3821,7 @@
         }
 
         netSyncTimer += dt;
-        if (netSyncTimer >= 0.05) {
+        if (netSyncTimer >= 0.04) {
           netSyncTimer = 0;
           broadcastToClients({
             type: 'state',
@@ -3659,9 +3838,15 @@
         }
       } else if (hostConn && hostConn.open) {
         netSyncTimer += dt;
-        if (netSyncTimer >= 0.05) {
+        if (netSyncTimer >= 0.04) {
           netSyncTimer = 0;
-          hostConn.send({ type: 'move', x: cam.x, y: cam.y, z: cam.z, floor: cam.floor, yaw: cam.yaw, moving: keys['KeyW'] || keys['KeyS'] || keys['KeyA'] || keys['KeyD'], usingTablet: !!me?.usingTablet });
+          hostConn.send({
+            type: 'move',
+            x: cam.x, y: cam.y, z: cam.z,
+            floor: cam.floor, yaw: cam.yaw,
+            moving: !!(me && me.moving),
+            usingTablet: !!(me && me.usingTablet)
+          });
         }
       }
 
