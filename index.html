@@ -1644,10 +1644,17 @@
   const PEER_CONFIG = {
     debug: 1,
     config: {
+      iceCandidatePoolSize: 10,
       iceServers: [
         { urls: 'stun:stun.l.google.com:19302' },
         { urls: 'stun:stun1.l.google.com:19302' },
-        { urls: 'stun:stun2.l.google.com:19302' }
+        { urls: 'stun:stun2.l.google.com:19302' },
+        { urls: 'stun:stun3.l.google.com:19302' },
+        {
+          urls: ['turn:eu-0.turn.peerjs.com:3478', 'turn:us-0.turn.peerjs.com:3478'],
+          username: 'peerjs',
+          credential: 'peerjsp'
+        }
       ]
     }
   };
@@ -1700,6 +1707,11 @@
       document.getElementById('room-info-box').style.display = 'block';
       document.getElementById('lbl-room-code').textContent = roomCode;
     });
+    peer.on('disconnected', () => {
+      if (peer && !peer.destroyed) {
+        try { peer.reconnect(); } catch (_) {}
+      }
+    });
     peer.on('connection', (conn) => {
       const registerConn = () => {
         if (!clientConns.some(c => c.conn === conn)) clientConns.push({ id: conn.peer, conn });
@@ -1713,6 +1725,9 @@
         renderRoster();
         broadcastLobby();
       });
+      conn.on('error', () => {
+        clientConns = clientConns.filter(c => c.conn !== conn);
+      });
     });
     peer.on('error', (err) => {
       if (err && err.type === 'unavailable-id' && tries < 3) {
@@ -1723,50 +1738,112 @@
     });
   }
 
-  async function joinRoom() {
+  let joinTimeoutId = null;
+  let helloRetryId = null;
+  let lobbyConfirmed = false;
+
+  async function joinRoom(retryAttempt = 0) {
+    const attempt = typeof retryAttempt === 'number' ? retryAttempt : 0;
     sfx.init();
     const hasPeer = await ensurePeerLoaded();
     if (!hasPeer) {
       setNetStatus('SIN CONEXIÓN P2P (USA MODO SOLO IA)', '#fbbf24');
       return;
     }
-    const code = document.getElementById('inp-room-code').value.trim().toUpperCase();
+    const code = document.getElementById('inp-room-code').value.trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
     if (!code) return;
-    isHost = false; roomCode = code;
+    isHost = false; roomCode = code; lobbyConfirmed = false;
+    if (joinTimeoutId) clearTimeout(joinTimeoutId);
+    if (helloRetryId) clearInterval(helloRetryId);
     if (peer) peer.destroy();
-    setNetStatus('BUSCANDO SALA...', '#fbbf24');
+    setNetStatus(attempt > 0 ? `REINTENTANDO (${attempt}/2)...` : 'BUSCANDO SALA...', '#fbbf24');
 
     peer = new Peer(PEER_CONFIG);
+    const armJoinTimeout = () => {
+      if (joinTimeoutId) clearTimeout(joinTimeoutId);
+      joinTimeoutId = setTimeout(() => {
+        if (!hostConn || !hostConn.open) {
+          if (attempt < 2) {
+            joinRoom(attempt + 1);
+          } else {
+            setNetStatus('NO SE PUDO CONECTAR (REVISA NAT/RED O REINTENTA)', '#f43f5e');
+          }
+        }
+      }, 8500);
+    };
+    armJoinTimeout();
+
+    peer.on('disconnected', () => {
+      if (peer && !peer.destroyed) {
+        try { peer.reconnect(); } catch (_) {}
+      }
+    });
     peer.on('open', (id) => {
       const oldId = myId;
       myId = id;
       const localSelf = players.find(p => p.id === oldId);
       if (localSelf) localSelf.id = id;
 
-      const name = (document.getElementById('inp-name').value || 'Especialista').trim();
-      hostConn = peer.connect('nexuscorp-' + code, { reliable: true });
-      hostConn.on('open', () => {
-        setNetStatus('CONECTADO A ' + code, '#34d399');
-        document.getElementById('btn-start-match').disabled = true;
-        document.getElementById('btn-start-match').textContent = 'Esperando al Anfitrión...';
+      setNetStatus('NEGOCIANDO P2P...', '#fbbf24');
+      const sendHello = () => {
+        if (!hostConn || !hostConn.open) return;
+        const name = (document.getElementById('inp-name').value || 'Especialista').trim();
         hostConn.send({
           type: 'hello', name, colorIdx: selectedColorIdx,
           hairStyle: Number(document.getElementById('sel-hair').value) || 0,
           skinIdx: Number(document.getElementById('sel-skin').value) || 1
         });
+      };
+
+      hostConn = peer.connect('nexuscorp-' + code, { reliable: true, serialization: 'json' });
+      hostConn.on('open', () => {
+        if (joinTimeoutId) clearTimeout(joinTimeoutId);
+        setNetStatus('CONECTADO A ' + code, '#34d399');
+        document.getElementById('btn-start-match').disabled = true;
+        document.getElementById('btn-start-match').textContent = 'Esperando al Anfitrión...';
+        sendHello();
+        if (helloRetryId) clearInterval(helloRetryId);
+        helloRetryId = setInterval(() => {
+          if (lobbyConfirmed || phase !== 'lobby') { clearInterval(helloRetryId); return; }
+          sendHello();
+        }, 1200);
       });
-      hostConn.on('data', (msg) => handleMessageFromHost(msg));
-      hostConn.on('close', () => setNetStatus('DESCONECTADO DEL HOST', '#f43f5e'));
+      hostConn.on('data', (msg) => {
+        if (msg.type === 'lobby' || msg.type === 'start') lobbyConfirmed = true;
+        handleMessageFromHost(msg);
+      });
+      hostConn.on('close', () => {
+        if (helloRetryId) clearInterval(helloRetryId);
+        setNetStatus('DESCONECTADO DEL HOST', '#f43f5e');
+      });
+      hostConn.on('error', () => {
+        if (attempt < 2) joinRoom(attempt + 1);
+        else setNetStatus('ERROR ENLACE P2P (REINTENTA)', '#f43f5e');
+      });
     });
-    peer.on('error', (err) => setNetStatus(err?.type === 'peer-unavailable' ? 'SALA NO ENCONTRADA' : 'ERROR RED: ' + (err?.type || 'desconocido'), '#f43f5e'));
+    peer.on('error', (err) => {
+      if (joinTimeoutId) clearTimeout(joinTimeoutId);
+      if (err && err.type === 'peer-unavailable') {
+        setNetStatus('SALA NO ENCONTRADA (' + code + ')', '#f43f5e');
+      } else if (attempt < 2) {
+        joinRoom(attempt + 1);
+      } else {
+        setNetStatus('ERROR RED: ' + (err?.type || 'desconocido'), '#f43f5e');
+      }
+    });
   }
 
   function broadcastToClients(msg) {
-    for (const c of clientConns) if (c.conn.open) c.conn.send(msg);
+    for (const c of clientConns) {
+      if (c.conn.open || (c.conn.dataChannel && c.conn.dataChannel.readyState === 'open')) {
+        try { c.conn.send(msg); } catch (_) {}
+      }
+    }
   }
   function broadcastLobby() { broadcastToClients({ type: 'lobby', players }); }
 
   function handleMessageFromClient(conn, msg) {
+    if (!clientConns.some(c => c.conn === conn)) clientConns.push({ id: conn.peer, conn });
     if (msg.type === 'hello') {
       let p = players.find(it => it.id === conn.peer);
       const hs = (msg.hairStyle || 0) % 5;
@@ -1780,7 +1857,9 @@
         };
         players.push(p);
       } else { p.name = msg.name; p.colorIdx = msg.colorIdx % COLORS.length; p.hairStyle = hs; p.skinIdx = sk; }
-      renderRoster(); broadcastLobby();
+      renderRoster();
+      broadcastLobby();
+      try { conn.send({ type: 'lobby', players }); } catch (_) {}
     } else if (msg.type === 'move') {
       const p = players.find(it => it.id === conn.peer);
       if (p) {

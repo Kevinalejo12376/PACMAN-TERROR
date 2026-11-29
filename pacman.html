@@ -2609,10 +2609,17 @@
   const PEER_CONFIG = {
     debug: 1,
     config: {
+      iceCandidatePoolSize: 10,
       iceServers: [
         { urls: 'stun:stun.l.google.com:19302' },
         { urls: 'stun:stun1.l.google.com:19302' },
-        { urls: 'stun:stun2.l.google.com:19302' }
+        { urls: 'stun:stun2.l.google.com:19302' },
+        { urls: 'stun:stun3.l.google.com:19302' },
+        {
+          urls: ['turn:eu-0.turn.peerjs.com:3478', 'turn:us-0.turn.peerjs.com:3478'],
+          username: 'peerjs',
+          credential: 'peerjsp'
+        }
       ]
     }
   };
@@ -2708,7 +2715,11 @@
   }
 
   function mpBroadcast(msg) {
-    for (const c of mpClientConns) if (c.conn.open) c.conn.send(msg);
+    for (const c of mpClientConns) {
+      if (c.conn.open || (c.conn.dataChannel && c.conn.dataChannel.readyState === 'open')) {
+        try { c.conn.send(msg); } catch (_) {}
+      }
+    }
   }
 
   async function hostMpRoom(retry = 0) {
@@ -2732,6 +2743,9 @@
       document.getElementById('mp-room-box').style.display = 'block';
       document.getElementById('mp-room-lbl').textContent = mpRoomCode;
     });
+    mpPeer.on('disconnected', () => {
+      if (mpPeer && !mpPeer.destroyed) { try { mpPeer.reconnect(); } catch (_) {} }
+    });
     mpPeer.on('connection', (conn) => {
       const reg = () => {
         if (!mpClientConns.some(c => c.conn === conn)) mpClientConns.push({ id: conn.peer, conn });
@@ -2745,6 +2759,9 @@
         renderMpRoster();
         mpBroadcast({ type: 'lobby', players: mpPlayers });
       });
+      conn.on('error', () => {
+        mpClientConns = mpClientConns.filter(c => c.conn !== conn);
+      });
     });
     mpPeer.on('error', (err) => {
       if (err && err.type === 'unavailable-id' && tries < 3) { hostMpRoom(tries + 1); return; }
@@ -2752,40 +2769,89 @@
     });
   }
 
-  async function joinMpRoom() {
+  let mpJoinTimeoutId = null;
+  let mpHelloRetryId = null;
+  let mpLobbyConfirmed = false;
+
+  async function joinMpRoom(retryAttempt = 0) {
+    const attempt = typeof retryAttempt === 'number' ? retryAttempt : 0;
     audio.init();
     if (!(await ensurePeerLoaded())) {
       setMpNetStatus('SIN CONEXIÓN P2P', '#f43f5e');
       return;
     }
-    const code = (document.getElementById('mp-room-code').value || '').trim().toUpperCase();
+    const code = (document.getElementById('mp-room-code').value || '').trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
     if (!code) return;
     mpIsHost = false;
     mpRoomCode = code;
+    mpLobbyConfirmed = false;
+    if (mpJoinTimeoutId) clearTimeout(mpJoinTimeoutId);
+    if (mpHelloRetryId) clearInterval(mpHelloRetryId);
     if (mpPeer) mpPeer.destroy();
-    setMpNetStatus('BUSCANDO SALA...', '#fbbf24');
+    setMpNetStatus(attempt > 0 ? `REINTENTANDO (${attempt}/2)...` : 'BUSCANDO SALA...', '#fbbf24');
 
     mpPeer = new Peer(PEER_CONFIG);
+    const armTimeout = () => {
+      if (mpJoinTimeoutId) clearTimeout(mpJoinTimeoutId);
+      mpJoinTimeoutId = setTimeout(() => {
+        if (!mpHostConn || !mpHostConn.open) {
+          if (attempt < 2) joinMpRoom(attempt + 1);
+          else setMpNetStatus('NO SE PUDO CONECTAR (REVISA RED/NAT)', '#f43f5e');
+        }
+      }, 8500);
+    };
+    armTimeout();
+
+    mpPeer.on('disconnected', () => {
+      if (mpPeer && !mpPeer.destroyed) { try { mpPeer.reconnect(); } catch (_) {} }
+    });
     mpPeer.on('open', (id) => {
       const oldId = mpMyId;
       mpMyId = id;
       const self = mpPlayers.find(p => p.id === oldId);
       if (self) self.id = id;
 
-      const name = (document.getElementById('mp-name').value || 'Jugador').trim();
-      const rolePref = document.getElementById('mp-role-pref').value || 'random';
-      mpHostConn = mpPeer.connect('pachorror-' + code, { reliable: true });
+      setMpNetStatus('NEGOCIANDO P2P...', '#fbbf24');
+      const sendHello = () => {
+        if (!mpHostConn || !mpHostConn.open) return;
+        const name = (document.getElementById('mp-name').value || 'Jugador').trim();
+        const rolePref = document.getElementById('mp-role-pref').value || 'random';
+        mpHostConn.send({ type: 'hello', name, rolePref });
+      };
+
+      mpHostConn = mpPeer.connect('pachorror-' + code, { reliable: true, serialization: 'json' });
       mpHostConn.on('open', () => {
+        if (mpJoinTimeoutId) clearTimeout(mpJoinTimeoutId);
         setMpNetStatus('CONECTADO A ' + code, '#6ee7b7');
         const btnS = document.getElementById('btn-mp-start');
         btnS.disabled = true;
         btnS.textContent = 'Esperando al Anfitrión...';
-        mpHostConn.send({ type: 'hello', name, rolePref });
+        sendHello();
+        if (mpHelloRetryId) clearInterval(mpHelloRetryId);
+        mpHelloRetryId = setInterval(() => {
+          if (mpLobbyConfirmed || gameState !== 'menu') { clearInterval(mpHelloRetryId); return; }
+          sendHello();
+        }, 1200);
       });
-      mpHostConn.on('data', (msg) => handleMpHostMsg(msg));
-      mpHostConn.on('close', () => setMpNetStatus('DESCONECTADO DEL HOST', '#f43f5e'));
+      mpHostConn.on('data', (msg) => {
+        if (msg.type === 'lobby' || msg.type === 'mpStart') mpLobbyConfirmed = true;
+        handleMpHostMsg(msg);
+      });
+      mpHostConn.on('close', () => {
+        if (mpHelloRetryId) clearInterval(mpHelloRetryId);
+        setMpNetStatus('DESCONECTADO DEL HOST', '#f43f5e');
+      });
+      mpHostConn.on('error', () => {
+        if (attempt < 2) joinMpRoom(attempt + 1);
+        else setMpNetStatus('ERROR ENLACE P2P (REINTENTA)', '#f43f5e');
+      });
     });
-    mpPeer.on('error', (err) => setMpNetStatus(err?.type === 'peer-unavailable' ? 'SALA NO ENCONTRADA' : 'ERROR RED', '#f43f5e'));
+    mpPeer.on('error', (err) => {
+      if (mpJoinTimeoutId) clearTimeout(mpJoinTimeoutId);
+      if (err && err.type === 'peer-unavailable') setMpNetStatus('SALA NO ENCONTRADA (' + code + ')', '#f43f5e');
+      else if (attempt < 2) joinMpRoom(attempt + 1);
+      else setMpNetStatus('ERROR RED: ' + (err?.type || 'error'), '#f43f5e');
+    });
   }
 
   const player = {
@@ -3029,6 +3095,7 @@
   }
 
   function handleMpClientMsg(conn, msg) {
+    if (!mpClientConns.some(c => c.conn === conn)) mpClientConns.push({ id: conn.peer, conn });
     if (msg.type === 'hello') {
       let p = mpPlayers.find(it => it.id === conn.peer);
       if (!p) {
@@ -3041,6 +3108,7 @@
       }
       renderMpRoster();
       mpBroadcast({ type: 'lobby', players: mpPlayers });
+      try { conn.send({ type: 'lobby', players: mpPlayers }); } catch (_) {}
     } else if (msg.type === 'pacMove') {
       if (!mpActive) return;
       player.x = msg.x; player.y = msg.y; player.angle = msg.angle; player.pitch = msg.pitch;
