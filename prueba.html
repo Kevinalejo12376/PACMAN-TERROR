@@ -1,0 +1,3725 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>PAC-MAN: PESADILLA — Survival Horror 3D Realista</title>
+<style>
+  :root {
+    --blood: #dc2626;
+    --blood-bright: #ef4444;
+    --amber: #fbbf24;
+    --cyan: #38bdf8;
+    --radar: #4ade80;
+    --text-main: #f3ecec;
+    --text-muted: #a69797;
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; }
+
+  html, body {
+    width: 100%; height: 100%;
+    overflow: hidden;
+    background: #010102;
+    color: var(--text-main);
+    font-family: 'Segoe UI', system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+  }
+
+  .mono { font-family: 'Cascadia Code', 'Consolas', 'Courier New', monospace; }
+
+  #game-container {
+    position: relative;
+    width: 100vw;
+    height: 100vh;
+    background: #000;
+    overflow: hidden;
+  }
+
+  #view3d {
+    width: 100%;
+    height: 100%;
+    display: block;
+    cursor: crosshair;
+  }
+
+  /* Viñeta cinematográfica limpia (sin líneas retro) */
+  #cinema-vignette {
+    pointer-events: none;
+    position: absolute;
+    inset: 0;
+    background: radial-gradient(ellipse at center, transparent 58%, rgba(0, 0, 0, 0.48) 85%, rgba(0, 0, 0, 0.88) 100%);
+    z-index: 4;
+  }
+
+  #danger-vignette {
+    pointer-events: none;
+    position: absolute;
+    inset: 0;
+    box-shadow: inset 0 0 140px rgba(180, 0, 0, 0);
+    transition: box-shadow 0.08s linear;
+    z-index: 5;
+  }
+
+  #flash-overlay {
+    pointer-events: none;
+    position: absolute;
+    inset: 0;
+    background: rgba(255, 255, 255, 0);
+    z-index: 6;
+    transition: background 0.16s ease-out;
+  }
+
+  /* ===================================================================== */
+  /* HUD EN JUEGO                                                          */
+  /* ===================================================================== */
+  #hud {
+    pointer-events: none;
+    position: absolute;
+    inset: 0;
+    z-index: 10;
+    padding: 18px 22px;
+    display: none;
+  }
+
+  .hud-card {
+    background: linear-gradient(145deg, rgba(12, 10, 14, 0.78), rgba(5, 4, 7, 0.86));
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+    border: 1px solid rgba(255, 255, 255, 0.09);
+    border-left: 2px solid var(--blood);
+    border-radius: 10px;
+    padding: 10px 15px;
+    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.72);
+  }
+
+  #hud-top-left {
+    position: absolute;
+    top: 18px; left: 22px;
+    min-width: 228px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+
+  .hud-row {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: 14px;
+    font-size: 13px;
+  }
+  .hud-lbl { color: var(--text-muted); font-size: 11px; text-transform: uppercase; letter-spacing: 1.4px; }
+  .score-val { color: #fde68a; font-weight: 700; font-size: 18px; text-shadow: 0 0 12px rgba(251, 191, 36, 0.35); }
+  .hi-val { color: #fca5a5; font-weight: 700; font-size: 14px; }
+
+  .orbs-progress-bg {
+    width: 100%;
+    height: 4px;
+    background: rgba(255, 255, 255, 0.08);
+    border-radius: 99px;
+    overflow: hidden;
+    margin-top: 2px;
+  }
+  #orbs-progress-fill {
+    height: 100%;
+    width: 100%;
+    background: linear-gradient(90deg, #f59e0b, #fef08a);
+    transition: width 0.2s ease;
+  }
+
+  /* Bodycam Top-Center */
+  #hud-top-center {
+    position: absolute;
+    top: 18px;
+    left: 50%;
+    transform: translateX(-50%);
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 6px 16px;
+    background: rgba(6, 6, 9, 0.65);
+    backdrop-filter: blur(8px);
+    border: 1px solid rgba(255, 255, 255, 0.09);
+    border-radius: 999px;
+    font-size: 11px;
+    letter-spacing: 1.6px;
+    color: rgba(240, 232, 232, 0.86);
+  }
+  .rec-dot {
+    width: 8px; height: 8px;
+    border-radius: 50%;
+    background: #ef4444;
+    box-shadow: 0 0 10px #ef4444;
+    animation: recBlink 1.1s infinite;
+  }
+  @keyframes recBlink {
+    0%, 49% { opacity: 1; }
+    50%, 100% { opacity: 0.2; }
+  }
+  #hud-threat {
+    color: #f87171;
+    font-weight: 700;
+    display: none;
+  }
+
+  /* Radar Top-Right */
+  #hud-top-right {
+    position: absolute;
+    top: 18px; right: 22px;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 8px;
+  }
+  #minimap-wrap {
+    background: rgba(3, 12, 8, 0.82);
+    backdrop-filter: blur(10px);
+    border: 1px solid rgba(74, 222, 128, 0.35);
+    border-radius: 10px;
+    padding: 8px;
+    box-shadow: 0 0 26px rgba(16, 185, 129, 0.16), inset 0 0 18px rgba(0, 0, 0, 0.85);
+  }
+  #minimap {
+    display: block;
+    width: 152px;
+    height: 168px;
+    border-radius: 4px;
+  }
+  #radar-label {
+    font-size: 10px;
+    color: #6ee7b7;
+    text-align: center;
+    margin-top: 5px;
+    letter-spacing: 1.6px;
+    opacity: 0.9;
+  }
+
+  /* Bottom Left */
+  #hud-bottom-left {
+    position: absolute;
+    bottom: 20px; left: 22px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    min-width: 248px;
+  }
+  #power-bar-wrap {
+    display: none;
+    background: rgba(6, 18, 36, 0.85);
+    backdrop-filter: blur(10px);
+    border: 1px solid rgba(56, 189, 248, 0.65);
+    border-radius: 8px;
+    padding: 8px 12px;
+    box-shadow: 0 0 22px rgba(56, 189, 248, 0.35);
+  }
+  #power-text {
+    font-size: 11px;
+    color: #bae6fd;
+    margin-bottom: 5px;
+    letter-spacing: 1.2px;
+    font-weight: 700;
+  }
+  #power-bar-bg {
+    width: 100%; height: 6px;
+    background: rgba(12, 25, 44, 0.9);
+    border-radius: 99px;
+    overflow: hidden;
+  }
+  #power-bar-fill {
+    width: 100%; height: 100%;
+    background: linear-gradient(90deg, #0284c7, #67e8f9);
+  }
+
+  .status-bars-card {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .stamina-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 10px;
+    letter-spacing: 1.2px;
+    color: var(--text-muted);
+  }
+  .stamina-bg {
+    flex: 1;
+    height: 5px;
+    background: rgba(255, 255, 255, 0.08);
+    border-radius: 99px;
+    overflow: hidden;
+  }
+  #stamina-fill {
+    width: 100%; height: 100%;
+    background: linear-gradient(90deg, #dc2626, #f59e0b, #fef08a);
+    transition: width 0.08s linear;
+  }
+  #lives-box {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    font-size: 12px;
+    letter-spacing: 1.4px;
+  }
+  .life-icon {
+    display: inline-block;
+    width: 16px; height: 16px;
+    border-radius: 50%;
+    background: conic-gradient(from 40deg, #facc15 0deg 280deg, transparent 280deg 360deg);
+    box-shadow: 0 0 10px rgba(250, 204, 21, 0.65);
+  }
+
+  /* Bottom Right */
+  #hud-bottom-right {
+    position: absolute;
+    bottom: 20px; right: 22px;
+  }
+  .controls-mini {
+    font-size: 11px;
+    color: rgba(226, 214, 214, 0.76);
+    text-align: right;
+    line-height: 1.7;
+    border-left: none;
+    border-right: 2px solid rgba(255, 255, 255, 0.16);
+  }
+
+  #crosshair {
+    position: absolute;
+    top: 50%; left: 50%;
+    width: 14px; height: 14px;
+    margin: -7px 0 0 -7px;
+    border: 1px solid rgba(255, 245, 230, 0.22);
+    border-radius: 50%;
+    display: flex; align-items: center; justify-content: center;
+  }
+  #crosshair::after {
+    content: '';
+    width: 2px; height: 2px;
+    border-radius: 50%;
+    background: rgba(255, 245, 230, 0.55);
+  }
+
+  #center-msg {
+    position: absolute;
+    top: 34%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    font-size: clamp(20px, 3vw, 32px);
+    font-weight: 800;
+    letter-spacing: 4px;
+    text-align: center;
+    color: #f87171;
+    text-shadow: 0 0 24px rgba(220, 38, 38, 0.95), 0 3px 0 #000;
+    opacity: 0;
+    transition: opacity 0.25s;
+    pointer-events: none;
+    z-index: 12;
+  }
+
+  #floating-bonus {
+    position: absolute;
+    top: 45%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    font-size: 26px;
+    font-weight: 800;
+    letter-spacing: 2px;
+    color: #7dd3fc;
+    text-shadow: 0 0 18px #0284c7, 0 2px 0 #000;
+    opacity: 0;
+    pointer-events: none;
+    z-index: 12;
+  }
+
+  /* ===================================================================== */
+  /* MENÚ INICIAL (GUI MODERNO)                                            */
+  /* ===================================================================== */
+  .screen-overlay {
+    position: absolute;
+    inset: 0;
+    z-index: 25;
+    background:
+      radial-gradient(circle at 50% 35%, rgba(65, 8, 16, 0.35) 0%, rgba(5, 2, 4, 0.78) 65%, rgba(2, 1, 2, 0.92) 100%);
+    backdrop-filter: blur(4px);
+    -webkit-backdrop-filter: blur(4px);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    padding: 20px;
+    overflow-y: auto;
+  }
+
+  .menu-shell {
+    width: min(980px, 96vw);
+    margin: auto 0;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    animation: shellEnter 0.55s cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  @keyframes shellEnter {
+    from { opacity: 0; transform: translateY(14px) scale(0.985); }
+    to { opacity: 1; transform: translateY(0) scale(1); }
+  }
+
+  .menu-header {
+    text-align: center;
+    padding-bottom: 4px;
+  }
+
+  .tape-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 4px 13px;
+    border-radius: 999px;
+    background: rgba(220, 38, 38, 0.14);
+    border: 1px solid rgba(220, 38, 38, 0.42);
+    color: #fca5a5;
+    font-size: 11px;
+    letter-spacing: 2.2px;
+    margin-bottom: 8px;
+  }
+
+  .title-main {
+    font-size: clamp(34px, 5.2vw, 60px);
+    font-weight: 900;
+    letter-spacing: 8px;
+    line-height: 1.02;
+    background: linear-gradient(180deg, #fff5f5 10%, #f87171 55%, #991b1b 100%);
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+    filter: drop-shadow(0 0 28px rgba(220, 38, 38, 0.75));
+  }
+
+  .title-sub {
+    font-size: clamp(11px, 1.5vw, 14px);
+    color: #d6b8b8;
+    letter-spacing: 5px;
+    margin-top: 6px;
+    text-transform: uppercase;
+    opacity: 0.88;
+  }
+
+  .menu-grid {
+    display: grid;
+    grid-template-columns: 1.25fr 1fr;
+    gap: 14px;
+  }
+  @media (max-width: 820px) {
+    .menu-grid { grid-template-columns: 1fr; }
+  }
+
+  .panel-glass {
+    background: linear-gradient(160deg, rgba(16, 10, 14, 0.80), rgba(6, 4, 8, 0.88));
+    backdrop-filter: blur(14px);
+    -webkit-backdrop-filter: blur(14px);
+    border: 1px solid rgba(255, 255, 255, 0.09);
+    box-shadow: 0 18px 45px rgba(0, 0, 0, 0.76), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+    border-radius: 12px;
+    padding: 15px 17px;
+  }
+
+  .panel-title {
+    font-size: 11px;
+    letter-spacing: 2.4px;
+    text-transform: uppercase;
+    color: #fca5a5;
+    margin-bottom: 10px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    border-bottom: 1px solid rgba(220, 38, 38, 0.24);
+    padding-bottom: 6px;
+  }
+
+  .story-copy {
+    font-size: 13px;
+    line-height: 1.55;
+    color: #d4c8c8;
+    margin-bottom: 12px;
+  }
+
+  .ghost-dossier {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    gap: 8px;
+  }
+  .ghost-card {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 7px 9px;
+    border-radius: 8px;
+    background: rgba(255, 255, 255, 0.03);
+    border: 1px solid rgba(255, 255, 255, 0.07);
+    transition: border-color 0.2s, background 0.2s;
+  }
+  .ghost-card:hover {
+    background: rgba(220, 38, 38, 0.09);
+    border-color: rgba(220, 38, 38, 0.4);
+  }
+  .ghost-thumb {
+    width: 44px;
+    height: 44px;
+    border-radius: 8px;
+    background: radial-gradient(circle at 50% 45%, #1d090d, #050204);
+    border: 1px solid rgba(255, 255, 255, 0.09);
+    flex-shrink: 0;
+  }
+  .ghost-meta { text-align: left; }
+  .ghost-name { font-size: 12px; font-weight: 700; letter-spacing: 0.8px; }
+  .ghost-role { font-size: 10.5px; color: var(--text-muted); line-height: 1.3; margin-top: 2px; }
+
+  .settings-group {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .seg-row {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+  }
+  .seg-label {
+    font-size: 11px;
+    color: var(--text-muted);
+    letter-spacing: 1px;
+    text-transform: uppercase;
+    display: flex;
+    justify-content: space-between;
+  }
+  .seg-buttons {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 6px;
+  }
+  .seg-btn {
+    background: rgba(255, 255, 255, 0.04);
+    border: 1px solid rgba(255, 255, 255, 0.11);
+    color: #d6c8c8;
+    padding: 7px 6px;
+    border-radius: 6px;
+    font-size: 11.5px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: all 0.15s ease;
+  }
+  .seg-btn:hover { border-color: rgba(239, 68, 68, 0.55); color: #fff; }
+  .seg-btn.active {
+    background: linear-gradient(180deg, rgba(185, 28, 28, 0.58), rgba(127, 29, 29, 0.78));
+    border-color: #ef4444;
+    color: #fff;
+    box-shadow: 0 0 14px rgba(220, 38, 38, 0.35);
+  }
+
+  .toggles-grid {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    gap: 7px;
+  }
+  .toggle-pill {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 7px 10px;
+    background: rgba(255, 255, 255, 0.03);
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    border-radius: 7px;
+    font-size: 11.5px;
+    color: #e6d8d8;
+    cursor: pointer;
+    transition: border-color 0.15s, background 0.15s;
+  }
+  .toggle-pill:hover { border-color: rgba(239, 68, 68, 0.45); background: rgba(255, 255, 255, 0.06); }
+  .toggle-pill input { accent-color: #ef4444; width: 14px; height: 14px; cursor: pointer; }
+
+  .slider-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 4px 2px;
+  }
+  .slider-row input[type="range"] {
+    flex: 1;
+    accent-color: #ef4444;
+    cursor: pointer;
+  }
+
+  .controls-strip {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: center;
+    gap: 10px 16px;
+    padding: 9px 14px;
+    border-radius: 10px;
+    background: rgba(10, 6, 9, 0.74);
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    font-size: 12px;
+    color: #c8b6b6;
+  }
+  .key-badge {
+    display: inline-block;
+    padding: 2px 7px;
+    background: rgba(38, 12, 16, 0.9);
+    border: 1px solid rgba(220, 38, 38, 0.45);
+    border-bottom-width: 2px;
+    color: #fecdd3;
+    font-family: 'Cascadia Code', 'Consolas', monospace;
+    font-size: 11px;
+    font-weight: 700;
+    border-radius: 4px;
+    margin-right: 3px;
+  }
+
+  .cta-row {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 14px;
+    flex-wrap: wrap;
+    margin-top: 2px;
+  }
+
+  .btn-horror {
+    background: linear-gradient(180deg, #dc2626 0%, #7f1d1d 100%);
+    color: #fff5f5;
+    border: 1px solid #f87171;
+    border-radius: 10px;
+    padding: 14px 40px;
+    font-family: inherit;
+    font-size: 16px;
+    font-weight: 800;
+    letter-spacing: 3.5px;
+    text-transform: uppercase;
+    cursor: pointer;
+    box-shadow: 0 0 28px rgba(220, 38, 38, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.25);
+    transition: transform 0.14s ease, box-shadow 0.14s ease, filter 0.14s ease;
+  }
+  .btn-horror:hover {
+    transform: translateY(-2px) scale(1.025);
+    box-shadow: 0 0 42px rgba(239, 68, 68, 0.88), inset 0 1px 0 rgba(255, 255, 255, 0.35);
+    filter: brightness(1.08);
+  }
+
+  .btn-ghost {
+    background: rgba(255, 255, 255, 0.05);
+    color: #e2d4d4;
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    border-radius: 10px;
+    padding: 13px 22px;
+    font-family: inherit;
+    font-size: 13px;
+    font-weight: 700;
+    letter-spacing: 2px;
+    text-transform: uppercase;
+    cursor: pointer;
+    transition: all 0.15s ease;
+  }
+  .btn-ghost:hover {
+    background: rgba(255, 255, 255, 0.12);
+    border-color: rgba(255, 255, 255, 0.35);
+    color: #fff;
+  }
+
+  #pause-screen, #gameover-screen { display: none; }
+
+  .modal-card {
+    width: min(460px, 92vw);
+    margin: auto 0;
+    text-align: center;
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+  }
+  .stats-grid {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    gap: 10px;
+    text-align: left;
+  }
+  .stat-box {
+    background: rgba(255, 255, 255, 0.03);
+    border: 1px solid rgba(255, 255, 255, 0.07);
+    border-radius: 8px;
+    padding: 10px 12px;
+  }
+  .stat-box .k { font-size: 10px; letter-spacing: 1.4px; color: var(--text-muted); text-transform: uppercase; }
+  .stat-box .v { font-size: 20px; font-weight: 800; color: #fde68a; margin-top: 2px; }
+</style>
+</head>
+<body>
+<div id="game-container">
+  <canvas id="view3d"></canvas>
+  <div id="cinema-vignette"></div>
+  <div id="danger-vignette"></div>
+  <div id="flash-overlay"></div>
+
+  <!-- HUD EN JUEGO -->
+  <div id="hud">
+    <div id="hud-top-left" class="hud-card">
+      <div class="hud-row">
+        <span class="hud-lbl">Puntuación</span>
+        <span id="hud-score" class="score-val mono">0</span>
+      </div>
+      <div class="hud-row">
+        <span class="hud-lbl">Récord</span>
+        <span id="hud-hi" class="hi-val mono">0</span>
+      </div>
+      <div class="hud-row">
+        <span class="hud-lbl">Nivel <strong id="hud-level" style="color:#fff">1</strong></span>
+        <span class="hud-lbl">Orbes <strong id="hud-pellets" style="color:#fde68a">0</strong></span>
+      </div>
+      <div class="orbs-progress-bg"><div id="orbs-progress-fill"></div></div>
+    </div>
+
+    <div id="hud-top-center" class="mono">
+      <span class="rec-dot"></span>
+      <span>REC</span>
+      <span id="hud-clock">00:00</span>
+      <span style="opacity:0.35">|</span>
+      <span id="hud-flash-state" style="color:#fde68a">LINTERNA ON</span>
+      <span id="hud-threat">⚠ PRESENCIA CERCANA</span>
+    </div>
+
+    <div id="hud-top-right">
+      <div id="minimap-wrap">
+        <canvas id="minimap" width="152" height="168"></canvas>
+        <div id="radar-label" class="mono">SONAR TÁCTICO [M]</div>
+      </div>
+    </div>
+
+    <div id="crosshair"></div>
+    <div id="center-msg"></div>
+    <div id="floating-bonus"></div>
+
+    <div id="hud-bottom-left">
+      <div id="power-bar-wrap">
+        <div id="power-text" class="mono">⚡ PODER ACTIVO — ¡CAZA A LOS FANTASMAS!</div>
+        <div id="power-bar-bg"><div id="power-bar-fill"></div></div>
+      </div>
+      <div class="hud-card status-bars-card">
+        <div class="stamina-row mono">
+          <span>RESISTENCIA</span>
+          <div class="stamina-bg"><div id="stamina-fill"></div></div>
+        </div>
+        <div id="lives-box">
+          <span class="hud-lbl">VIDAS</span>
+          <div id="lives-icons" style="display:flex;gap:8px;"></div>
+        </div>
+      </div>
+    </div>
+
+    <div id="hud-bottom-right">
+      <div class="hud-card controls-mini">
+        <div><span class="key-badge">W A S D</span> Caminar &nbsp; <span class="key-badge">SHIFT</span> Correr &nbsp; <span class="key-badge">RATÓN</span> Mirar 360°</div>
+        <div><span class="key-badge">ESPACIO</span> Giro 180° &nbsp; <span class="key-badge">F</span> Linterna &nbsp; <span class="key-badge">M</span> Radar &nbsp; <span class="key-badge">V</span> Audio &nbsp; <span class="key-badge">P</span> Pausa</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- MENÚ INICIAL -->
+  <div id="start-screen" class="screen-overlay">
+    <div class="menu-shell">
+      <div class="menu-header">
+        <div class="tape-badge mono">
+          <span class="rec-dot"></span>
+          MOTOR 3D PBR WEBGL2 // SOMBRAS EN TIEMPO REAL
+        </div>
+        <div class="title-main">PAC-MAN</div>
+        <div class="title-sub">Pesadilla en Primera Persona</div>
+      </div>
+
+      <div class="menu-grid">
+        <div class="panel-glass">
+          <div class="panel-title mono">
+            <span>Informe del Laberinto</span>
+            <span id="menu-hi-badge" style="color:#fde68a;">RÉCORD: 0</span>
+          </div>
+          <p class="story-copy">
+            Recorre las catacumbas húmedas en <strong>3D realista con iluminación PBR, charcos reflectantes y sombras dinámicas</strong>. Recoge todos los puntos luminosos y usa los 4 Orbes de Poder para cazar a las entidades.
+          </p>
+          <div class="ghost-dossier">
+            <div class="ghost-card">
+              <canvas class="ghost-thumb" id="preview-blinky" width="96" height="96"></canvas>
+              <div class="ghost-meta">
+                <div class="ghost-name" style="color:#f87171;">BLINKY</div>
+                <div class="ghost-role">Te persigue sin descanso por la ruta más corta.</div>
+              </div>
+            </div>
+            <div class="ghost-card">
+              <canvas class="ghost-thumb" id="preview-pinky" width="96" height="96"></canvas>
+              <div class="ghost-meta">
+                <div class="ghost-name" style="color:#f472b6;">PINKY</div>
+                <div class="ghost-role">Te tiende emboscadas delante de tu mirada.</div>
+              </div>
+            </div>
+            <div class="ghost-card">
+              <canvas class="ghost-thumb" id="preview-inky" width="96" height="96"></canvas>
+              <div class="ghost-meta">
+                <div class="ghost-name" style="color:#38bdf8;">INKY</div>
+                <div class="ghost-role">Flanquea tus pasos usando a Blinky como guía.</div>
+              </div>
+            </div>
+            <div class="ghost-card">
+              <canvas class="ghost-thumb" id="preview-clyde" width="96" height="96"></canvas>
+              <div class="ghost-meta">
+                <div class="ghost-name" style="color:#fb923c;">CLYDE</div>
+                <div class="ghost-role">Acecha en las sombras y huye si te acercas.</div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="panel-glass">
+          <div class="panel-title mono">
+            <span>Configuración Gráfica y Audio</span>
+            <span id="audio-status-tag" style="color:#94a3b8;">AUDIO LISTO</span>
+          </div>
+
+          <div class="settings-group">
+            <div class="seg-row">
+              <div class="seg-label"><span>Dificultad</span></div>
+              <div class="seg-buttons" id="diff-group">
+                <button type="button" class="seg-btn" data-val="classic">Clásico</button>
+                <button type="button" class="seg-btn active" data-val="normal">Normal</button>
+                <button type="button" class="seg-btn" data-val="nightmare">Pesadilla</button>
+              </div>
+            </div>
+
+            <div class="seg-row">
+              <div class="seg-label"><span>Calidad 3D WebGL2</span></div>
+              <div class="seg-buttons" id="qual-group">
+                <button type="button" class="seg-btn active" data-val="ultra">Realista Ultra</button>
+                <button type="button" class="seg-btn" data-val="high">HD 1.0x</button>
+                <button type="button" class="seg-btn" data-val="perf">Ligero</button>
+              </div>
+            </div>
+
+            <div class="seg-row">
+              <div class="seg-label">
+                <span>Volumen Maestro</span>
+                <span id="vol-label" class="mono">75%</span>
+              </div>
+              <div class="slider-row">
+                <input type="range" id="opt-volume" min="0" max="100" value="75">
+              </div>
+            </div>
+
+            <div class="toggles-grid">
+              <label class="toggle-pill"><input type="checkbox" id="opt-music" checked> Música de terror</label>
+              <label class="toggle-pill"><input type="checkbox" id="opt-bloom" checked> Bloom y Niebla</label>
+              <label class="toggle-pill"><input type="checkbox" id="opt-radar" checked> Sonar táctico</label>
+              <label class="toggle-pill"><input type="checkbox" id="opt-ghosts-radar" checked> Ver entidades</label>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="controls-strip">
+        <span><span class="key-badge">W A S D</span> Caminar</span>
+        <span><span class="key-badge">SHIFT</span> Correr</span>
+        <span><span class="key-badge">RATÓN</span> Mirar (horizontal y vertical)</span>
+        <span><span class="key-badge">ESPACIO</span> Giro 180°</span>
+        <span><span class="key-badge">F</span> Linterna</span>
+        <span><span class="key-badge">M</span> Radar</span>
+        <span><span class="key-badge">V</span> Silenciar</span>
+      </div>
+
+      <div class="cta-row">
+        <button id="btn-test-audio" class="btn-ghost" type="button">🔊 Probar Música y Pasos</button>
+        <button id="btn-start" class="btn-horror" type="button">Entrar al Laberinto</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- PAUSA -->
+  <div id="pause-screen" class="screen-overlay">
+    <div class="panel-glass modal-card">
+      <div>
+        <div class="title-main" style="font-size:36px; letter-spacing:6px;">PAUSA</div>
+        <div class="title-sub" style="margin-top:4px;">Ellos siguen acechando en la oscuridad...</div>
+      </div>
+
+      <div class="seg-row" style="text-align:left;">
+        <div class="seg-label"><span>Volumen</span><span id="pause-vol-label" class="mono">75%</span></div>
+        <div class="slider-row">
+          <input type="range" id="pause-volume" min="0" max="100" value="75">
+        </div>
+      </div>
+
+      <div style="display:flex; flex-direction:column; gap:10px;">
+        <button id="btn-resume" class="btn-horror" type="button">Continuar</button>
+        <div style="display:grid; grid-template-columns:1fr 1fr; gap:10px;">
+          <button id="btn-restart-pause" class="btn-ghost" type="button">Reiniciar</button>
+          <button id="btn-menu-pause" class="btn-ghost" type="button">Menú Inicial</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- GAME OVER -->
+  <div id="gameover-screen" class="screen-overlay">
+    <div class="panel-glass modal-card">
+      <div>
+        <div class="title-main" style="font-size:34px; letter-spacing:4px;">HAS SIDO DEVORADO</div>
+        <div class="title-sub" style="margin-top:6px;">La grabación terminó aquí</div>
+      </div>
+
+      <div class="stats-grid" id="gameover-stats"></div>
+
+      <div style="display:flex; flex-direction:column; gap:10px;">
+        <button id="btn-restart" class="btn-horror" type="button">Intentar de Nuevo</button>
+        <button id="btn-menu-gameover" class="btn-ghost" type="button">Volver al Menú</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+(() => {
+  'use strict';
+
+  // =========================================================================
+  // 1. LABERINTO CLÁSICO (19 x 21)
+  // =========================================================================
+  const MAZE_TEMPLATE = [
+    "###################", // 0
+    "#........#........#", // 1
+    "#o##.###.#.###.##o#", // 2
+    "#.................#", // 3
+    "#.##.#.#####.#.##.#", // 4
+    "#....#...#...#....#", // 5
+    "####.### # ###.####", // 6
+    "####.#       #.####", // 7
+    "####.# ##-## #.####", // 8
+    "    .  #GGG#  .    ", // 9
+    "####.# ##### #.####", // 10
+    "####.#       #.####", // 11
+    "####.# ##### #.####", // 12
+    "#........#........#", // 13
+    "#.##.###.#.###.##.#", // 14
+    "#o.#.....P.....#.o#", // 15
+    "##.#.#.#####.#.#.##", // 16
+    "#....#...#...#....#", // 17
+    "#.######.#.######.#", // 18
+    "#.................#", // 19
+    "###################"  // 20
+  ];
+
+  const MAP_W = 19;
+  const MAP_H = 21;
+  const TUNNEL_ROW = 9;
+  const WALL_H = 1.38;
+
+  // =========================================================================
+  // 2. MATEMÁTICAS 3D Y RUIDO PROCEDURAL
+  // =========================================================================
+  function hash2D(x, y) {
+    let n = (x * 374761393 + y * 668265263) ^ 0x5bf03635;
+    n = (n ^ (n >> 13)) * 1274126177;
+    return ((n ^ (n >> 16)) >>> 0) / 4294967295;
+  }
+
+  function valueNoise2D(x, y) {
+    const ix = Math.floor(x);
+    const iy = Math.floor(y);
+    const fx = x - ix;
+    const fy = y - iy;
+    const ux = fx * fx * (3 - 2 * fx);
+    const uy = fy * fy * (3 - 2 * fy);
+    const a = hash2D(ix, iy);
+    const b = hash2D(ix + 1, iy);
+    const c = hash2D(ix, iy + 1);
+    const d = hash2D(ix + 1, iy + 1);
+    return (a + (b - a) * ux) + ((c + (d - c) * ux) - (a + (b - a) * ux)) * uy;
+  }
+
+  function fbm2D(x, y) {
+    return (
+      valueNoise2D(x, y) * 0.52 +
+      valueNoise2D(x * 2.03, y * 2.03) * 0.28 +
+      valueNoise2D(x * 4.11, y * 4.11) * 0.14 +
+      valueNoise2D(x * 8.17, y * 8.17) * 0.06
+    );
+  }
+
+  function mat4Perspective(fovRad, aspect, near, far) {
+    const f = 1.0 / Math.tan(fovRad * 0.5);
+    const nf = 1 / (near - far);
+    return new Float32Array([
+      f / aspect, 0, 0, 0,
+      0, f, 0, 0,
+      0, 0, (far + near) * nf, -1,
+      0, 0, (2 * far * near) * nf, 0
+    ]);
+  }
+
+  function mat4LookAt(eye, center, up) {
+    let zx = eye[0] - center[0], zy = eye[1] - center[1], zz = eye[2] - center[2];
+    let len = Math.hypot(zx, zy, zz) || 1;
+    zx /= len; zy /= len; zz /= len;
+
+    let xx = up[1] * zz - up[2] * zy;
+    let xy = up[2] * zx - up[0] * zz;
+    let xz = up[0] * zy - up[1] * zx;
+    len = Math.hypot(xx, xy, xz) || 1;
+    xx /= len; xy /= len; xz /= len;
+
+    const yx = zy * xz - zz * xy;
+    const yy = zz * xx - zx * xz;
+    const yz = zx * xy - zy * xx;
+
+    return new Float32Array([
+      xx, yx, zx, 0,
+      xy, yy, zy, 0,
+      xz, yz, zz, 0,
+      -(xx * eye[0] + xy * eye[1] + xz * eye[2]),
+      -(yx * eye[0] + yy * eye[1] + yz * eye[2]),
+      -(zx * eye[0] + zy * eye[1] + zz * eye[2]),
+      1
+    ]);
+  }
+
+  function mat4Multiply(a, b) {
+    const out = new Float32Array(16);
+    for (let c = 0; c < 4; c++) {
+      for (let r = 0; r < 4; r++) {
+        out[c * 4 + r] =
+          a[0 * 4 + r] * b[c * 4 + 0] +
+          a[1 * 4 + r] * b[c * 4 + 1] +
+          a[2 * 4 + r] * b[c * 4 + 2] +
+          a[3 * 4 + r] * b[c * 4 + 3];
+      }
+    }
+    return out;
+  }
+
+  function mat4ModelTRS(tx, ty, tz, rx, ry, rz, sx, sy, sz) {
+    const cx = Math.cos(rx), sxr = Math.sin(rx);
+    const cy = Math.cos(ry), syr = Math.sin(ry);
+    const cz = Math.cos(rz), szr = Math.sin(rz);
+
+    // R = Ry * Rx * Rz
+    const r00 = cy * cz + syr * sxr * szr;
+    const r10 = cx * szr;
+    const r20 = -syr * cz + cy * sxr * szr;
+
+    const r01 = -cy * szr + syr * sxr * cz;
+    const r11 = cx * cz;
+    const r21 = syr * szr + cy * sxr * cz;
+
+    const r02 = syr * cx;
+    const r12 = -sxr;
+    const r22 = cy * cx;
+
+    return new Float32Array([
+      r00 * sx, r10 * sx, r20 * sx, 0,
+      r01 * sy, r11 * sy, r21 * sy, 0,
+      r02 * sz, r12 * sz, r22 * sz, 0,
+      tx, ty, tz, 1
+    ]);
+  }
+
+  // =========================================================================
+  // 3. MOTOR DE AUDIO DE TERROR + MÚSICA AMBIENTAL + PASOS DE PAC-MAN
+  // =========================================================================
+  class HorrorAudio {
+    constructor() {
+      this.ctx = null;
+      this.master = null;
+      this.musicGain = null;
+      this.sfxGain = null;
+      this.reverbIn = null;
+      this.noiseBuffer = null;
+
+      this.volume = 0.75;
+      this.musicEnabled = true;
+      this.muted = false;
+
+      this.wakaToggle = false;
+      this.stepToggle = false;
+      this.musicScheduler = null;
+      this.tensionFilter = null;
+      this.droneGain = null;
+      this.powerBuzzGain = null;
+      this.currentIntensity = 0;
+    }
+
+    init() {
+      if (this.ctx) {
+        if (this.ctx.state === 'suspended') this.ctx.resume().catch(() => {});
+        this.applyVolumes();
+        return;
+      }
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return;
+
+      this.ctx = new AC();
+      this.master = this.ctx.createGain();
+      this.master.connect(this.ctx.destination);
+
+      this.musicGain = this.ctx.createGain();
+      this.musicGain.connect(this.master);
+
+      this.sfxGain = this.ctx.createGain();
+      this.sfxGain.connect(this.master);
+
+      // Reverb/Eco oscuro de catacumba subterránea
+      this.reverbIn = this.ctx.createGain();
+      this.reverbIn.gain.value = 0.45;
+      const d1 = this.ctx.createDelay(1.0);
+      const d2 = this.ctx.createDelay(1.0);
+      d1.delayTime.value = 0.24;
+      d2.delayTime.value = 0.39;
+      const fb1 = this.ctx.createGain();
+      const fb2 = this.ctx.createGain();
+      fb1.gain.value = 0.38;
+      fb2.gain.value = 0.34;
+      const damp = this.ctx.createBiquadFilter();
+      damp.type = 'lowpass';
+      damp.frequency.value = 1150;
+
+      this.reverbIn.connect(d1);
+      this.reverbIn.connect(d2);
+      d1.connect(damp);
+      d2.connect(damp);
+      damp.connect(fb1);
+      damp.connect(fb2);
+      fb1.connect(d2);
+      fb2.connect(d1);
+      damp.connect(this.sfxGain);
+
+      const sr = this.ctx.sampleRate;
+      this.noiseBuffer = this.ctx.createBuffer(1, sr * 2, sr);
+      const out = this.noiseBuffer.getChannelData(0);
+      let last = 0;
+      for (let i = 0; i < out.length; i++) {
+        const w = Math.random() * 2 - 1;
+        out[i] = (last + 0.08 * w) / 1.08;
+        last = out[i];
+      }
+
+      this.applyVolumes();
+      this.startHorrorMusic();
+      const tag = document.getElementById('audio-status-tag');
+      if (tag) {
+        tag.textContent = 'AUDIO ACTIVO';
+        tag.style.color = '#6ee7b7';
+      }
+    }
+
+    setVolume(v) {
+      this.volume = Math.max(0, Math.min(1, v));
+      this.applyVolumes();
+    }
+
+    setMusicEnabled(enabled) {
+      this.musicEnabled = !!enabled;
+      this.applyVolumes();
+    }
+
+    toggleMute() {
+      this.muted = !this.muted;
+      this.applyVolumes();
+      return this.muted;
+    }
+
+    applyVolumes() {
+      if (!this.ctx) return;
+      const now = this.ctx.currentTime;
+      const masterVal = this.muted ? 0.0001 : this.volume;
+      this.master.gain.setTargetAtTime(masterVal, now, 0.04);
+      this.musicGain.gain.setTargetAtTime(this.musicEnabled ? 0.54 : 0.0001, now, 0.08);
+      this.sfxGain.gain.setTargetAtTime(0.88, now, 0.04);
+    }
+
+    startHorrorMusic() {
+      if (!this.ctx) return;
+
+      this.droneGain = this.ctx.createGain();
+      this.droneGain.gain.value = 0.34;
+      this.droneGain.connect(this.musicGain);
+
+      this.tensionFilter = this.ctx.createBiquadFilter();
+      this.tensionFilter.type = 'lowpass';
+      this.tensionFilter.frequency.value = 140;
+      this.tensionFilter.Q.value = 3.2;
+      this.tensionFilter.connect(this.droneGain);
+
+      const lfo = this.ctx.createOscillator();
+      const lfoGain = this.ctx.createGain();
+      lfo.frequency.value = 0.09;
+      lfoGain.gain.value = 55;
+      lfo.connect(lfoGain);
+      lfoGain.connect(this.tensionFilter.frequency);
+      lfo.start();
+
+      [
+        { f: 36.71, type: 'sawtooth', g: 0.45 },
+        { f: 38.89, type: 'triangle', g: 0.35 },
+        { f: 55.00, type: 'sawtooth', g: 0.25 },
+        { f: 73.42, type: 'sine',     g: 0.30 }
+      ].forEach(d => {
+        const osc = this.ctx.createOscillator();
+        const g = this.ctx.createGain();
+        osc.type = d.type;
+        osc.frequency.value = d.f;
+        g.gain.value = d.g;
+        osc.connect(g);
+        g.connect(this.tensionFilter);
+        osc.start();
+      });
+
+      const wind = this.ctx.createBufferSource();
+      wind.buffer = this.noiseBuffer;
+      wind.loop = true;
+      const wf = this.ctx.createBiquadFilter();
+      wf.type = 'bandpass';
+      wf.frequency.value = 260;
+      wf.Q.value = 2.8;
+      const wg = this.ctx.createGain();
+      wg.gain.value = 0.22;
+      wind.connect(wf);
+      wf.connect(wg);
+      wg.connect(this.musicGain);
+      wind.start();
+
+      this.powerBuzzGain = this.ctx.createGain();
+      this.powerBuzzGain.gain.value = 0.0001;
+      const pOsc = this.ctx.createOscillator();
+      pOsc.type = 'sawtooth';
+      pOsc.frequency.value = 92;
+      const pFilt = this.ctx.createBiquadFilter();
+      pFilt.type = 'bandpass';
+      pFilt.frequency.value = 320;
+      pOsc.connect(pFilt);
+      pFilt.connect(this.powerBuzzGain);
+      this.powerBuzzGain.connect(this.musicGain);
+      pOsc.start();
+
+      const eerieScale = [146.83, 155.56, 174.61, 207.65, 220.00, 233.08, 293.66, 311.13];
+      let stepIdx = 0;
+      this.musicScheduler = setInterval(() => {
+        if (!this.ctx || this.muted || !this.musicEnabled || this.ctx.state === 'suspended') return;
+        const now = this.ctx.currentTime;
+
+        if (Math.random() < 0.72) {
+          const baseFreq = eerieScale[(stepIdx + Math.floor(Math.random() * 3)) % eerieScale.length];
+          this.playEerieNote(baseFreq, (Math.random() - 0.5) * 14, now);
+          stepIdx++;
+        }
+        if (Math.random() < (0.25 + this.currentIntensity * 0.45)) {
+          const root = eerieScale[Math.floor(Math.random() * 4)] * 0.5;
+          this.playGhostPadChord(root, now);
+        }
+      }, 2400);
+    }
+
+    playEerieNote(freq, detuneCents, when) {
+      const osc1 = this.ctx.createOscillator();
+      const osc2 = this.ctx.createOscillator();
+      const g = this.ctx.createGain();
+      const filt = this.ctx.createBiquadFilter();
+
+      osc1.type = 'sine';
+      osc2.type = 'triangle';
+      osc1.frequency.setValueAtTime(freq, when);
+      osc2.frequency.setValueAtTime(freq * 2.003, when);
+      osc1.detune.value = detuneCents;
+      osc2.detune.value = -detuneCents * 1.4;
+
+      filt.type = 'lowpass';
+      filt.frequency.setValueAtTime(1200, when);
+      filt.frequency.exponentialRampToValueAtTime(240, when + 2.6);
+
+      g.gain.setValueAtTime(0.0001, when);
+      g.gain.linearRampToValueAtTime(0.11, when + 0.04);
+      g.gain.exponentialRampToValueAtTime(0.0005, when + 3.1);
+
+      osc1.connect(filt);
+      osc2.connect(filt);
+      filt.connect(g);
+      g.connect(this.musicGain);
+      g.connect(this.reverbIn);
+
+      osc1.start(when); osc2.start(when);
+      osc1.stop(when + 3.2); osc2.stop(when + 3.2);
+    }
+
+    playGhostPadChord(rootFreq, when) {
+      [1, 1.0595, 1.414].forEach(ratio => {
+        const osc = this.ctx.createOscillator();
+        const g = this.ctx.createGain();
+        const bp = this.ctx.createBiquadFilter();
+        osc.type = 'sawtooth';
+        osc.frequency.setValueAtTime(rootFreq * ratio, when);
+        bp.type = 'bandpass';
+        bp.frequency.setValueAtTime(360, when);
+        bp.Q.value = 3.5;
+
+        g.gain.setValueAtTime(0.0001, when);
+        g.gain.linearRampToValueAtTime(0.045, when + 0.9);
+        g.gain.exponentialRampToValueAtTime(0.0004, when + 3.8);
+
+        osc.connect(bp);
+        bp.connect(g);
+        g.connect(this.musicGain);
+        osc.start(when);
+        osc.stop(when + 3.9);
+      });
+    }
+
+    updateMusicTension(dangerIntensity, powerActive) {
+      if (!this.ctx || !this.tensionFilter) return;
+      this.currentIntensity = dangerIntensity;
+      const now = this.ctx.currentTime;
+      this.tensionFilter.frequency.setTargetAtTime(125 + dangerIntensity * 290, now, 0.15);
+      this.powerBuzzGain.gain.setTargetAtTime(powerActive ? 0.12 : 0.0001, now, 0.1);
+    }
+
+    playFootstep(isSprinting) {
+      if (!this.ctx || this.muted) return;
+      const now = this.ctx.currentTime;
+      this.stepToggle = !this.stepToggle;
+      const panVal = this.stepToggle ? -0.18 : 0.18;
+
+      const panner = this.ctx.createStereoPanner ? this.ctx.createStereoPanner() : null;
+      if (panner) {
+        panner.pan.value = panVal;
+        panner.connect(this.sfxGain);
+        panner.connect(this.reverbIn);
+      }
+      const dest = panner || this.sfxGain;
+
+      const thud = this.ctx.createOscillator();
+      const thudG = this.ctx.createGain();
+      thud.type = 'sine';
+      thud.frequency.setValueAtTime((this.stepToggle ? 96 : 86) * (isSprinting ? 1.12 : 1.0), now);
+      thud.frequency.exponentialRampToValueAtTime(32, now + 0.09);
+      thudG.gain.setValueAtTime(0.001, now);
+      thudG.gain.linearRampToValueAtTime(isSprinting ? 0.34 : 0.24, now + 0.008);
+      thudG.gain.exponentialRampToValueAtTime(0.001, now + 0.11);
+      thud.connect(thudG);
+      thudG.connect(dest);
+      thud.start(now);
+      thud.stop(now + 0.12);
+
+      const grit = this.ctx.createBufferSource();
+      grit.buffer = this.noiseBuffer;
+      const bp = this.ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.frequency.setValueAtTime(this.stepToggle ? 1150 : 980, now);
+      bp.Q.value = 2.0;
+      const gg = this.ctx.createGain();
+      gg.gain.setValueAtTime(0.001, now);
+      gg.gain.linearRampToValueAtTime(isSprinting ? 0.19 : 0.13, now + 0.01);
+      gg.gain.exponentialRampToValueAtTime(0.001, now + 0.085);
+      grit.connect(bp);
+      bp.connect(gg);
+      gg.connect(dest);
+      grit.start(now, Math.random() * 1.2, 0.1);
+
+      const waka = this.ctx.createOscillator();
+      const wg = this.ctx.createGain();
+      waka.type = 'triangle';
+      waka.frequency.setValueAtTime(this.stepToggle ? 175 : 145, now);
+      waka.frequency.exponentialRampToValueAtTime(this.stepToggle ? 235 : 185, now + 0.055);
+      wg.gain.setValueAtTime(0.001, now);
+      wg.gain.linearRampToValueAtTime(0.055, now + 0.012);
+      wg.gain.exponentialRampToValueAtTime(0.001, now + 0.075);
+      waka.connect(wg);
+      wg.connect(dest);
+      waka.start(now);
+      waka.stop(now + 0.08);
+    }
+
+    playBreath(panting) {
+      if (!this.ctx || this.muted) return;
+      const now = this.ctx.currentTime;
+      const n = this.ctx.createBufferSource();
+      n.buffer = this.noiseBuffer;
+      const bp = this.ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.frequency.setValueAtTime(panting ? 680 : 480, now);
+      bp.Q.value = 3.2;
+      const g = this.ctx.createGain();
+      g.gain.setValueAtTime(0.001, now);
+      g.gain.linearRampToValueAtTime(panting ? 0.14 : 0.07, now + 0.08);
+      g.gain.exponentialRampToValueAtTime(0.001, now + (panting ? 0.28 : 0.38));
+      n.connect(bp);
+      bp.connect(g);
+      g.connect(this.sfxGain);
+      n.start(now, Math.random() * 0.8, 0.4);
+    }
+
+    playHeartbeat(intensity) {
+      if (!this.ctx || this.muted) return;
+      const now = this.ctx.currentTime;
+      const vol = 0.16 + intensity * 0.56;
+      const beat = (offset, peakFreq, scale) => {
+        const osc = this.ctx.createOscillator();
+        const g = this.ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(peakFreq, now + offset);
+        osc.frequency.exponentialRampToValueAtTime(26, now + offset + 0.14);
+        g.gain.setValueAtTime(0.001, now + offset);
+        g.gain.linearRampToValueAtTime(vol * scale, now + offset + 0.018);
+        g.gain.exponentialRampToValueAtTime(0.001, now + offset + 0.18);
+        osc.connect(g);
+        g.connect(this.sfxGain);
+        osc.start(now + offset);
+        osc.stop(now + offset + 0.2);
+      };
+      beat(0, 74, 1.0);
+      beat(0.16, 58, 0.72);
+    }
+
+    playPellet() {
+      if (!this.ctx || this.muted) return;
+      const now = this.ctx.currentTime;
+      const osc = this.ctx.createOscillator();
+      const g = this.ctx.createGain();
+      this.wakaToggle = !this.wakaToggle;
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(this.wakaToggle ? 310 : 240, now);
+      osc.frequency.exponentialRampToValueAtTime(this.wakaToggle ? 470 : 370, now + 0.065);
+      g.gain.setValueAtTime(0.18, now);
+      g.gain.exponentialRampToValueAtTime(0.001, now + 0.09);
+      osc.connect(g);
+      g.connect(this.sfxGain);
+      g.connect(this.reverbIn);
+      osc.start(now);
+      osc.stop(now + 0.1);
+    }
+
+    playPowerPellet() {
+      if (!this.ctx || this.muted) return;
+      const now = this.ctx.currentTime;
+      const osc = this.ctx.createOscillator();
+      const sub = this.ctx.createOscillator();
+      const g = this.ctx.createGain();
+      osc.type = 'sawtooth';
+      sub.type = 'sine';
+      osc.frequency.setValueAtTime(135, now);
+      osc.frequency.exponentialRampToValueAtTime(560, now + 0.45);
+      sub.frequency.setValueAtTime(90, now);
+      sub.frequency.exponentialRampToValueAtTime(36, now + 0.5);
+
+      const filt = this.ctx.createBiquadFilter();
+      filt.type = 'lowpass';
+      filt.frequency.value = 1050;
+      g.gain.setValueAtTime(0.32, now);
+      g.gain.exponentialRampToValueAtTime(0.001, now + 0.58);
+
+      osc.connect(filt); sub.connect(filt);
+      filt.connect(g);
+      g.connect(this.sfxGain);
+      g.connect(this.reverbIn);
+      osc.start(now); sub.start(now);
+      osc.stop(now + 0.6); sub.stop(now + 0.6);
+    }
+
+    playGhostEaten() {
+      if (!this.ctx || this.muted) return;
+      const now = this.ctx.currentTime;
+      [220, 440, 660, 880].forEach((f, idx) => {
+        const osc = this.ctx.createOscillator();
+        const g = this.ctx.createGain();
+        osc.type = idx % 2 ? 'square' : 'sawtooth';
+        osc.frequency.setValueAtTime(f, now + idx * 0.045);
+        osc.frequency.exponentialRampToValueAtTime(f * 1.6, now + idx * 0.045 + 0.12);
+        g.gain.setValueAtTime(0.16, now + idx * 0.045);
+        g.gain.exponentialRampToValueAtTime(0.001, now + idx * 0.045 + 0.15);
+        osc.connect(g);
+        g.connect(this.sfxGain);
+        g.connect(this.reverbIn);
+        osc.start(now + idx * 0.045);
+        osc.stop(now + idx * 0.045 + 0.16);
+      });
+    }
+
+    playFlashlightClick() {
+      if (!this.ctx || this.muted) return;
+      const now = this.ctx.currentTime;
+      const osc = this.ctx.createOscillator();
+      const g = this.ctx.createGain();
+      osc.type = 'square';
+      osc.frequency.setValueAtTime(1600, now);
+      osc.frequency.exponentialRampToValueAtTime(320, now + 0.025);
+      g.gain.setValueAtTime(0.14, now);
+      g.gain.exponentialRampToValueAtTime(0.001, now + 0.03);
+      osc.connect(g);
+      g.connect(this.sfxGain);
+      osc.start(now);
+      osc.stop(now + 0.035);
+    }
+
+    playSpatialWhisper(pan = 0) {
+      if (!this.ctx || this.muted) return;
+      const now = this.ctx.currentTime;
+      const n = this.ctx.createBufferSource();
+      n.buffer = this.noiseBuffer;
+      const bp = this.ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.frequency.setValueAtTime(850 + Math.random() * 850, now);
+      bp.Q.value = 9;
+      const g = this.ctx.createGain();
+      g.gain.setValueAtTime(0.001, now);
+      g.gain.linearRampToValueAtTime(0.24, now + 0.14);
+      g.gain.exponentialRampToValueAtTime(0.001, now + 0.65);
+
+      const panner = this.ctx.createStereoPanner ? this.ctx.createStereoPanner() : null;
+      n.connect(bp);
+      bp.connect(g);
+      if (panner) {
+        panner.pan.value = Math.max(-1, Math.min(1, pan));
+        g.connect(panner);
+        panner.connect(this.sfxGain);
+        panner.connect(this.reverbIn);
+      } else {
+        g.connect(this.sfxGain);
+      }
+      n.start(now, Math.random() * 0.8, 0.7);
+    }
+
+    playJumpscare() {
+      if (!this.ctx || this.muted) return;
+      const now = this.ctx.currentTime;
+      [175, 246.9, 349.2, 493.8, 698.5, 1046.5].forEach(f => {
+        const osc = this.ctx.createOscillator();
+        const g = this.ctx.createGain();
+        osc.type = 'sawtooth';
+        osc.frequency.setValueAtTime(f * (0.94 + Math.random() * 0.12), now);
+        osc.frequency.linearRampToValueAtTime(f * 0.68, now + 0.92);
+        g.gain.setValueAtTime(0.18, now);
+        g.gain.exponentialRampToValueAtTime(0.001, now + 0.98);
+        osc.connect(g);
+        g.connect(this.sfxGain);
+        osc.start(now);
+        osc.stop(now + 1.0);
+      });
+
+      const noise = this.ctx.createBufferSource();
+      noise.buffer = this.noiseBuffer;
+      const hp = this.ctx.createBiquadFilter();
+      hp.type = 'highpass';
+      hp.frequency.value = 500;
+      const ng = this.ctx.createGain();
+      ng.gain.setValueAtTime(0.75, now);
+      ng.gain.exponentialRampToValueAtTime(0.001, now + 0.95);
+      noise.connect(hp);
+      hp.connect(ng);
+      ng.connect(this.sfxGain);
+      noise.start(now);
+      noise.stop(now + 0.96);
+    }
+
+    playLevelClear() {
+      if (!this.ctx || this.muted) return;
+      const now = this.ctx.currentTime;
+      [293.66, 349.23, 440.0, 587.33].forEach((f, i) => {
+        const osc = this.ctx.createOscillator();
+        const g = this.ctx.createGain();
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(f, now + i * 0.13);
+        g.gain.setValueAtTime(0.22, now + i * 0.13);
+        g.gain.exponentialRampToValueAtTime(0.001, now + i * 0.13 + 0.55);
+        osc.connect(g);
+        g.connect(this.sfxGain);
+        g.connect(this.reverbIn);
+        osc.start(now + i * 0.13);
+        osc.stop(now + i * 0.13 + 0.58);
+      });
+    }
+  }
+
+  // =========================================================================
+  // 4. MOTOR 3D WEBGL2 PBR (TEXTURAS 512px, NORMAL MAPS, SOMBRAS Y BLOOM)
+  // =========================================================================
+  const canvas = document.getElementById('view3d');
+  const gl = canvas.getContext('webgl2', { antialias: true, alpha: false, powerPreference: 'high-performance' });
+  if (!gl) {
+    alert('Tu navegador no soporta WebGL2 para el motor 3D realista.');
+    return;
+  }
+
+  function compileShader(type, src) {
+    const sh = gl.createShader(type);
+    gl.shaderSource(sh, src);
+    gl.compileShader(sh);
+    if (!gl.getShaderParameter(sh, gl.COMPILE_STATUS)) {
+      console.error('Shader error:', gl.getShaderInfoLog(sh), src);
+      throw new Error(gl.getShaderInfoLog(sh));
+    }
+    return sh;
+  }
+
+  function createProgram(vsSrc, fsSrc) {
+    const p = gl.createProgram();
+    gl.attachShader(p, compileShader(gl.VERTEX_SHADER, vsSrc));
+    gl.attachShader(p, compileShader(gl.FRAGMENT_SHADER, fsSrc));
+    gl.linkProgram(p);
+    if (!gl.getProgramParameter(p, gl.LINK_STATUS)) {
+      throw new Error(gl.getProgramInfoLog(p));
+    }
+    return p;
+  }
+
+  // --- Shader Principal PBR + Sombras Raymarched + Normal Mapping + Niebla ---
+  const VS_SCENE = `#version 300 es
+  layout(location = 0) in vec3 aPos;
+  layout(location = 1) in vec3 aNormal;
+  layout(location = 2) in vec2 aUV;
+
+  uniform mat4 uProj;
+  uniform mat4 uView;
+  uniform mat4 uModel;
+  uniform float uTime;
+  uniform float uClothAnim;
+
+  out vec3 vWorldPos;
+  out vec3 vNormal;
+  out vec2 vUV;
+
+  void main() {
+    vec3 p = aPos;
+    if (uClothAnim > 0.5 && p.y < 0.72) {
+      float factor = (0.72 - p.y) / 0.72;
+      float w = sin(uTime * 5.2 + p.x * 7.0 + p.z * 7.0) * 0.055 * factor;
+      p.x += w;
+      p.z += cos(uTime * 4.4 + p.x * 6.0) * 0.055 * factor;
+    }
+    vec4 wp = uModel * vec4(p, 1.0);
+    vWorldPos = wp.xyz;
+    vNormal = normalize(mat3(uModel) * aNormal);
+    vUV = aUV;
+    gl_Position = uProj * uView * wp;
+  }`;
+
+  const FS_SCENE = `#version 300 es
+  precision highp float;
+  precision highp sampler2D;
+
+  in vec3 vWorldPos;
+  in vec3 vNormal;
+  in vec2 vUV;
+
+  uniform sampler2D uAlbedoRoughTex; // RGB: Albedo, A: Roughness
+  uniform sampler2D uNormalTex;      // RGB: Tangent-space normal
+  uniform sampler2D uMazeTex;        // 19x21 grid walls (>0.5 es pared)
+
+  uniform vec3 uCamPos;
+  uniform vec3 uFlashPos;
+  uniform vec3 uFlashDir;
+  uniform float uFlashPower;
+  uniform vec3 uEmissive;
+  uniform vec3 uTint;
+  uniform float uUseTex;
+  uniform float uMetalness;
+  uniform float uFlatRough;
+
+  uniform int uNumLights;
+  uniform vec3 uLightPos[8];
+  uniform vec3 uLightCol[8];
+  uniform float uPowerMode;
+  uniform float uShadowsEnabled;
+  uniform float uTime;
+
+  out vec4 fragColor;
+
+  // Perturbación normal en espacio tangente sin atributo tangente explícito
+  vec3 perturbNormal(vec3 N, vec3 pos, vec2 uv) {
+    vec3 dp1 = dFdx(pos);
+    vec3 dp2 = dFdy(pos);
+    vec2 duv1 = dFdx(uv);
+    vec2 duv2 = dFdy(uv);
+
+    vec3 dp2perp = cross(dp2, N);
+    vec3 dp1perp = cross(N, dp1);
+    vec3 T = dp2perp * duv1.x + dp1perp * duv2.x;
+    vec3 B = dp2perp * duv1.y + dp1perp * duv2.y;
+
+    float invmax = inversesqrt(max(dot(T, T), dot(B, B)) + 1e-6);
+    mat3 TBN = mat3(T * invmax, B * invmax, N);
+
+    vec3 mapN = texture(uNormalTex, uv).xyz * 2.0 - 1.0;
+    mapN.xy *= 1.35;
+    return normalize(TBN * mapN);
+  }
+
+  // Trazado de sombras suaves contra la grilla 19x21 del laberinto
+  float calcMazeShadow(vec2 startXZ, vec2 lightXZ) {
+    if (uShadowsEnabled < 0.5) return 1.0;
+    vec2 diff = lightXZ - startXZ;
+    float dist = length(diff);
+    if (dist < 0.08) return 1.0;
+
+    const int STEPS = 18;
+    float hitCount = 0.0;
+    for (int i = 1; i < STEPS; i++) {
+      float t = float(i) / float(STEPS);
+      vec2 p = startXZ + diff * (t * 0.96);
+      vec2 uv = vec2(p.x / 19.0, p.y / 21.0);
+      if (uv.x > 0.0 && uv.x < 1.0 && uv.y > 0.0 && uv.y < 1.0) {
+        float cell = texture(uMazeTex, uv).r;
+        if (cell > 0.5) {
+          hitCount += 1.0;
+          if (hitCount >= 1.0) return 0.0;
+        }
+      }
+    }
+    return 1.0;
+  }
+
+  float ggxSpec(vec3 N, vec3 V, vec3 L, float rough) {
+    vec3 H = normalize(V + L);
+    float NdotH = max(dot(N, H), 0.0);
+    float a = rough * rough;
+    float a2 = a * a;
+    float denom = NdotH * NdotH * (a2 - 1.0) + 1.0;
+    float D = a2 / (3.14159 * denom * denom + 1e-5);
+    float VdotH = max(dot(V, H), 0.0);
+    float F = 0.04 + 0.96 * pow(1.0 - VdotH, 5.0);
+    return D * F * 0.35;
+  }
+
+  void main() {
+    vec3 geomN = normalize(vNormal);
+    vec3 V = normalize(uCamPos - vWorldPos);
+    if (!gl_FrontFacing) geomN = -geomN;
+
+    vec3 albedo;
+    float rough;
+    vec3 N;
+    if (uUseTex > 0.5) {
+      vec4 texAR = texture(uAlbedoRoughTex, vUV);
+      albedo = pow(texAR.rgb, vec3(2.2)) * uTint;
+      rough = clamp(texAR.a, 0.05, 0.96);
+      N = perturbNormal(geomN, vWorldPos, vUV);
+    } else {
+      albedo = pow(uTint, vec3(2.2));
+      rough = uFlatRough;
+      N = geomN;
+    }
+
+    vec3 totalLight = vec3(0.0);
+
+    // 1. Luz de ambiente oscura fría + aura leve del Power Mode
+    vec3 ambient = albedo * vec3(0.018, 0.020, 0.028);
+    if (uPowerMode > 0.5) {
+      ambient += albedo * vec3(0.015, 0.055, 0.11);
+    }
+    totalLight += ambient;
+
+    // 2. Linterna táctica en la mano derecha (con sombras reales en tiempo real)
+    if (uFlashPower > 0.01) {
+      vec3 toLight = uFlashPos - vWorldPos;
+      float d = length(toLight);
+      vec3 L = toLight / max(d, 0.001);
+      float NdotL = max(dot(N, L), 0.0);
+
+      if (NdotL > 0.0 && d < 12.5) {
+        float cosAng = dot(-L, normalize(uFlashDir));
+        float outerSpot = smoothstep(0.66, 0.93, cosAng);
+        float innerSpot = smoothstep(0.91, 0.992, cosAng);
+        float atten = 1.0 / (1.0 + d * d * 0.24);
+        float shadow = calcMazeShadow(vWorldPos.xz + geomN.xz * 0.045, uFlashPos.xz);
+
+        vec3 flashCol = mix(vec3(1.0, 0.93, 0.82), vec3(0.95, 0.98, 1.0), innerSpot);
+        float intensity = (outerSpot * 2.2 + innerSpot * 2.8) * uFlashPower * atten * shadow;
+        float spec = ggxSpec(N, V, L, rough);
+        vec3 diff = albedo * (1.0 - uMetalness);
+        totalLight += (diff * NdotL + vec3(spec)) * flashCol * intensity;
+      }
+    }
+
+    // 3. Luces puntuales dinámicas (Fantasmas, Orbes de Poder, Baliza roja)
+    for (int i = 0; i < 8; i++) {
+      if (i >= uNumLights) break;
+      vec3 toL = uLightPos[i] - vWorldPos;
+      float d2 = dot(toL, toL);
+      if (d2 > 22.0) continue;
+      float d = sqrt(d2);
+      vec3 L = toL / max(d, 0.001);
+      float NdotL = max(dot(N, L), 0.0);
+      if (NdotL <= 0.0) continue;
+
+      float atten = 1.0 / (1.0 + d2 * 0.95);
+      float shadow = (i < 5) ? calcMazeShadow(vWorldPos.xz + geomN.xz * 0.045, uLightPos[i].xz) : 1.0;
+      float spec = ggxSpec(N, V, L, rough);
+      totalLight += (albedo * NdotL + vec3(spec)) * uLightCol[i] * atten * shadow;
+    }
+
+    // 4. Emisivos (ojos, orbes, puntos, baliza)
+    totalLight += uEmissive;
+
+    // 5. Niebla exponencial oscura + dispersión sutil del haz de linterna
+    float camDist = length(uCamPos - vWorldPos);
+    float fogFactor = exp(-camDist * 0.145);
+    vec3 fogColor = uPowerMode > 0.5 ? vec3(0.005, 0.014, 0.032) : vec3(0.005, 0.005, 0.008);
+
+    // Leve neblina iluminada cerca de la cámara por la linterna
+    vec3 viewRay = normalize(vWorldPos - uCamPos);
+    float coneHaze = pow(max(dot(viewRay, normalize(uFlashDir)), 0.0), 6.0);
+    vec3 scatter = vec3(0.05, 0.048, 0.045) * coneHaze * uFlashPower * clamp(camDist * 0.22, 0.0, 0.65);
+
+    vec3 hdr = mix(fogColor, totalLight, fogFactor) + scatter;
+
+    // Empaquetado HDR suave en RGBA8 para preservar altos brillos para el Bloom
+    vec3 encoded = hdr / (hdr + vec3(1.0));
+    fragColor = vec4(encoded, 1.0);
+  }`;
+
+  // --- Shaders de Post-Procesado (Bright-Pass + Gaussian Blur + ACES Composite) ---
+  const VS_QUAD = `#version 300 es
+  layout(location = 0) in vec2 aPos;
+  out vec2 vUV;
+  void main() {
+    vUV = aPos * 0.5 + 0.5;
+    gl_Position = vec4(aPos, 0.0, 1.0);
+  }`;
+
+  const FS_BRIGHT = `#version 300 es
+  precision highp float;
+  in vec2 vUV;
+  uniform sampler2D uSceneTex;
+  out vec4 fragColor;
+  void main() {
+    vec3 enc = texture(uSceneTex, vUV).rgb;
+    vec3 hdr = enc / max(vec3(0.025), 1.0 - enc);
+    float luma = dot(hdr, vec3(0.2126, 0.7152, 0.0722));
+    vec3 bright = max(hdr - vec3(0.65), vec3(0.0)) * smoothstep(0.55, 1.4, luma);
+    fragColor = vec4(bright / (bright + vec3(1.0)), 1.0);
+  }`;
+
+  const FS_BLUR = `#version 300 es
+  precision highp float;
+  in vec2 vUV;
+  uniform sampler2D uTex;
+  uniform vec2 uDir;
+  out vec4 fragColor;
+  void main() {
+    float weights[5] = float[](0.227027, 0.1945946, 0.1216216, 0.054054, 0.016216);
+    vec3 acc = texture(uTex, vUV).rgb * weights[0];
+    for (int i = 1; i < 5; i++) {
+      vec2 off = uDir * float(i) * 1.45;
+      acc += texture(uTex, vUV + off).rgb * weights[i];
+      acc += texture(uTex, vUV - off).rgb * weights[i];
+    }
+    fragColor = vec4(acc, 1.0);
+  }`;
+
+  const FS_COMPOSITE = `#version 300 es
+  precision highp float;
+  in vec2 vUV;
+  uniform sampler2D uSceneTex;
+  uniform sampler2D uBloomTex;
+  uniform float uBloomMix;
+  uniform float uDanger;
+  uniform float uTime;
+  uniform float uJumpscare;
+  out vec4 fragColor;
+
+  vec3 acesFilm(vec3 x) {
+    float a = 2.51;
+    float b = 0.03;
+    float c = 2.43;
+    float d = 0.59;
+    float e = 0.14;
+    return clamp((x * (a * x + b)) / (x * (c * x + d) + e), 0.0, 1.0);
+  }
+
+  void main() {
+    vec2 centerVec = vUV - 0.5;
+    float distCenter = length(centerVec);
+
+    // Aberración cromática sutil en bordes y más intensa cuando hay terror cercano
+    float ca = (0.0012 + uDanger * 0.0065 + uJumpscare * 0.016) * distCenter;
+    vec2 dir = normalize(centerVec + 1e-5);
+
+    float rEnc = texture(uSceneTex, vUV + dir * ca).r;
+    float gEnc = texture(uSceneTex, vUV).g;
+    float bEnc = texture(uSceneTex, vUV - dir * ca).b;
+
+    vec3 enc = vec3(rEnc, gEnc, bEnc);
+    vec3 hdr = enc / max(vec3(0.025), 1.0 - enc);
+
+    vec3 bEnc2 = texture(uBloomTex, vUV).rgb;
+    vec3 bloomHdr = bEnc2 / max(vec3(0.025), 1.0 - bEnc2);
+    hdr += bloomHdr * uBloomMix;
+
+    // Tinte de emergencia sangriento en jumpscare
+    if (uJumpscare > 0.01) {
+      hdr.r *= 1.0 + uJumpscare * 1.6;
+      hdr.gb *= 1.0 - uJumpscare * 0.45;
+    }
+
+    vec3 mapped = acesFilm(hdr * 1.18);
+    mapped = pow(mapped, vec3(1.0 / 2.2));
+
+    // Grano cinematográfico orgánico muy fino
+    float grain = (fract(sin(dot(vUV * (uTime * 17.0 + 13.0), vec2(12.9898, 78.233))) * 43758.5453) - 0.5) * 0.022;
+    mapped = clamp(mapped + grain, 0.0, 1.0);
+
+    fragColor = vec4(mapped, 1.0);
+  }`;
+
+  const progScene = createProgram(VS_SCENE, FS_SCENE);
+  const progBright = createProgram(VS_QUAD, FS_BRIGHT);
+  const progBlur = createProgram(VS_QUAD, FS_BLUR);
+  const progComposite = createProgram(VS_QUAD, FS_COMPOSITE);
+
+  // =========================================================================
+  // 5. TEXTURAS PBR DE ALTA RESOLUCIÓN (512 x 512) + MAPAS NORMALES
+  // =========================================================================
+  function createPBRMaterial(size, generatorFn) {
+    const ar = new Uint8Array(size * size * 4);
+    const height = new Float32Array(size * size);
+
+    for (let y = 0; y < size; y++) {
+      for (let x = 0; x < size; x++) {
+        const res = generatorFn(x, y, size);
+        const o = (y * size + x) * 4;
+        ar[o]     = Math.max(0, Math.min(255, res.r | 0));
+        ar[o + 1] = Math.max(0, Math.min(255, res.g | 0));
+        ar[o + 2] = Math.max(0, Math.min(255, res.b | 0));
+        ar[o + 3] = Math.max(8, Math.min(255, (res.rough * 255) | 0));
+        height[y * size + x] = res.h;
+      }
+    }
+
+    // Derivar mapa normal de alta precisión mediante operador Sobel con envoltura UV
+    const norm = new Uint8Array(size * size * 4);
+    const strength = 3.2;
+    for (let y = 0; y < size; y++) {
+      const ym = (y - 1 + size) % size;
+      const yp = (y + 1) % size;
+      for (let x = 0; x < size; x++) {
+        const xm = (x - 1 + size) % size;
+        const xp = (x + 1) % size;
+
+        const tl = height[ym * size + xm], tc = height[ym * size + x], tr = height[ym * size + xp];
+        const ml = height[y  * size + xm],                              mr = height[y  * size + xp];
+        const bl = height[yp * size + xm], bc = height[yp * size + x], br = height[yp * size + xp];
+
+        const dx = (tr + 2 * mr + br - tl - 2 * ml - bl) * strength;
+        const dy = (bl + 2 * bc + br - tl - 2 * tc - tr) * strength;
+        const nx = -dx, ny = -dy, nz = 1.0;
+        const invL = 1 / Math.hypot(nx, ny, nz);
+
+        const o = (y * size + x) * 4;
+        norm[o]     = ((nx * invL * 0.5 + 0.5) * 255) | 0;
+        norm[o + 1] = ((ny * invL * 0.5 + 0.5) * 255) | 0;
+        norm[o + 2] = ((nz * invL * 0.5 + 0.5) * 255) | 0;
+        norm[o + 3] = 255;
+      }
+    }
+
+    const makeTex = (data) => {
+      const tex = gl.createTexture();
+      gl.bindTexture(gl.TEXTURE_2D, tex);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, size, size, 0, gl.RGBA, gl.UNSIGNED_BYTE, data);
+      gl.generateMipmap(gl.TEXTURE_2D);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.REPEAT);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.REPEAT);
+      return tex;
+    };
+
+    return { albedoRough: makeTex(ar), normal: makeTex(norm) };
+  }
+
+  const TEX_RES = 512;
+  const materials = {
+    // Ladrillo húmedo de catacumba con mortero profundo y humedad
+    wallBrick: createPBRMaterial(TEX_RES, (x, y, S) => {
+      const u = x / S, v = y / S;
+      const g1 = fbm2D(u * 14, v * 14);
+      const g2 = fbm2D(u * 38, v * 38);
+      const row = Math.floor(v * 10);
+      const bx = ((u * 5) + (row % 2) * 0.5) % 1;
+      const by = (v * 10) % 1;
+      const mortar = bx < 0.05 || bx > 0.95 || by < 0.09 || by > 0.91;
+
+      if (mortar) {
+        const m = 34 + g2 * 22;
+        return { r: m, g: m * 0.96, b: m * 1.05, rough: 0.94, h: 0.18 + g2 * 0.08 };
+      }
+
+      const brickId = hash2D(Math.floor(u * 5 + (row % 2) * 0.5), row);
+      const base = 0.65 + brickId * 0.28 + g1 * 0.25;
+      let r = 82 * base, g = 78 * base, b = 88 * base;
+      let rough = 0.72 + g2 * 0.2;
+      let h = 0.62 + g1 * 0.22 + g2 * 0.14;
+
+      // Humedad en la parte inferior de la pared (brilla con la linterna)
+      if (v > 0.68) {
+        const wet = (v - 0.68) / 0.32;
+        r *= 1 - wet * 0.42;
+        g *= 1 - wet * 0.36;
+        b *= 1 - wet * 0.38;
+        rough = Math.max(0.18, rough - wet * 0.45);
+      }
+      // Moho y filtraciones oscuras
+      if (g1 > 0.62) {
+        const moss = (g1 - 0.62) * 2.1;
+        r *= 1 - moss * 0.38;
+        g *= 1 - moss * 0.22;
+        b *= 1 - moss * 0.4;
+      }
+      return { r, g, b, rough, h };
+    }),
+
+    // Pared con arañazos profundos y sangre fresca brillante
+    wallBlood: createPBRMaterial(TEX_RES, (x, y, S) => {
+      const u = x / S, v = y / S;
+      const g1 = fbm2D(u * 12 + 3.2, v * 12 + 7.1);
+      const g2 = fbm2D(u * 36, v * 36);
+      let r = 64 + g1 * 38, g = 62 + g1 * 35, b = 68 + g1 * 38;
+      let rough = 0.76, h = 0.72 + g2 * 0.15;
+
+      // 4 zarpazos diagonales profundos
+      for (let c = 0; c < 4; c++) {
+        const cx = 0.30 + c * 0.085 + Math.sin(v * 10) * 0.012;
+        if (v > 0.24 && v < 0.78 && Math.abs(u - (cx + (v - 0.4) * 0.18)) < 0.011) {
+          r = 18; g = 10; b = 12;
+          h = 0.12;
+          rough = 0.45;
+        }
+      }
+
+      // Salpicaduras de sangre espesa y brillante
+      const bNoise = fbm2D(u * 11 + 19.4, v * 7 + 5.2);
+      const drip = valueNoise2D(u * 46, 9.1);
+      if ((bNoise > 0.63 && v > 0.22 && v < 0.86) || (drip > 0.78 && v > 0.38 && v < 0.38 + (drip - 0.78) * 2.5)) {
+        const k = Math.min(0.92, (bNoise - 0.58) * 3.2 + 0.42);
+        r = r * (1 - k) + 125 * k;
+        g = g * (1 - k) + 8 * k;
+        b = b * (1 - k) + 10 * k;
+        rough = 0.14;
+      }
+      return { r, g, b, rough, h };
+    }),
+
+    // Suelo de concreto agrietado con charcos de agua reflectantes
+    floorWet: createPBRMaterial(TEX_RES, (x, y, S) => {
+      const u = x / S, v = y / S;
+      const g1 = fbm2D(u * 10 + 4.3, v * 10 + 9.2);
+      const g2 = fbm2D(u * 34, v * 34);
+      const puddle = fbm2D(u * 4.5 + 1.8, v * 4.5 + 6.4);
+      const seam = (u * 2) % 1 < 0.025 || (v * 2) % 1 < 0.025;
+
+      if (seam) {
+        return { r: 22, g: 22, b: 26, rough: 0.85, h: 0.22 };
+      }
+
+      if (puddle > 0.53) {
+        // Charco de agua casi espejo (normal plana + roughness 0.05)
+        const depth = Math.min(1, (puddle - 0.53) * 4.2);
+        return {
+          r: 22 + g2 * 10,
+          g: 25 + g2 * 11,
+          b: 31 + g2 * 14,
+          rough: Math.max(0.05, 0.22 - depth * 0.17),
+          h: 0.42
+        };
+      }
+
+      const concrete = 46 + g1 * 28 + g2 * 16;
+      return { r: concrete, g: concrete * 0.98, b: concrete * 1.04, rough: 0.72 + g2 * 0.18, h: 0.55 + g2 * 0.28 };
+    }),
+
+    // Techo de concreto industrial húmedo con vigas
+    ceiling: createPBRMaterial(TEX_RES, (x, y, S) => {
+      const u = x / S, v = y / S;
+      const g1 = fbm2D(u * 12, v * 12);
+      const beam = u < 0.07 || u > 0.93 || v < 0.07 || v > 0.93;
+      if (beam) {
+        return { r: 30, g: 31, b: 35, rough: 0.78, h: 0.28 };
+      }
+      const c = 36 + g1 * 24;
+      return { r: c, g: c * 0.97, b: c * 1.06, rough: 0.82, h: 0.62 + g1 * 0.22 };
+    }),
+
+    // Metal oxidado (para rejas y tuberías)
+    rustMetal: createPBRMaterial(TEX_RES, (x, y, S) => {
+      const u = x / S, v = y / S;
+      const g1 = fbm2D(u * 18, v * 18);
+      const r = 68 + g1 * 56;
+      const g = 34 + g1 * 24;
+      const b = 30 + g1 * 16;
+      return { r, g, b, rough: 0.48 + g1 * 0.35, h: 0.5 + g1 * 0.35 };
+    }),
+
+    // Carne/tela necrótica para los fantasmas 3D
+    ghostFlesh: createPBRMaterial(TEX_RES, (x, y, S) => {
+      const u = x / S, v = y / S;
+      const veins = Math.abs(fbm2D(u * 14, v * 14) - 0.5);
+      const skin = fbm2D(u * 26, v * 26);
+      const vMask = veins < 0.055 ? 0.45 : 1.0;
+      const lum = (155 + skin * 65) * vMask;
+      return { r: lum, g: lum * 0.92, b: lum * 0.92, rough: 0.38 + skin * 0.3, h: 0.5 + veins * 0.5 };
+    })
+  };
+
+  // Textura 19x21 del laberinto para sombras en GPU
+  const mazeTex = gl.createTexture();
+  const mazeBytes = new Uint8Array(MAP_W * MAP_H);
+  function uploadMazeTexture() {
+    for (let y = 0; y < MAP_H; y++) {
+      for (let x = 0; x < MAP_W; x++) {
+        mazeBytes[y * MAP_W + x] = maze[y][x] === 1 ? 255 : 0;
+      }
+    }
+    gl.bindTexture(gl.TEXTURE_2D, mazeTex);
+    gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, MAP_W, MAP_H, 0, gl.RED, gl.UNSIGNED_BYTE, mazeBytes);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+  }
+
+  // =========================================================================
+  // 6. GENERADORES DE GEOMETRÍA 3D REAL
+  // =========================================================================
+  function createMesh(positions, normals, uvs, indices) {
+    const vao = gl.createVertexArray();
+    gl.bindVertexArray(vao);
+
+    const bindBuf = (loc, data, size) => {
+      const b = gl.createBuffer();
+      gl.bindBuffer(gl.ARRAY_BUFFER, b);
+      gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(data), gl.STATIC_DRAW);
+      gl.enableVertexAttribArray(loc);
+      gl.vertexAttribPointer(loc, size, gl.FLOAT, false, 0, 0);
+    };
+    bindBuf(0, positions, 3);
+    bindBuf(1, normals, 3);
+    bindBuf(2, uvs, 2);
+
+    const ib = gl.createBuffer();
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ib);
+    gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint32Array(indices), gl.STATIC_DRAW);
+
+    gl.bindVertexArray(null);
+    return { vao, count: indices.length };
+  }
+
+  function pushBox(buf, x0, y0, z0, x1, y1, z1, uScale = 1, vScale = 1) {
+    const faces = [
+      // +Z
+      { n: [0, 0, 1],  v: [[x0,y0,z1],[x1,y0,z1],[x1,y1,z1],[x0,y1,z1]], uv: [[0,vScale],[uScale,vScale],[uScale,0],[0,0]] },
+      // -Z
+      { n: [0, 0, -1], v: [[x1,y0,z0],[x0,y0,z0],[x0,y1,z0],[x1,y1,z0]], uv: [[0,vScale],[uScale,vScale],[uScale,0],[0,0]] },
+      // +X
+      { n: [1, 0, 0],  v: [[x1,y0,z1],[x1,y0,z0],[x1,y1,z0],[x1,y1,z1]], uv: [[0,vScale],[uScale,vScale],[uScale,0],[0,0]] },
+      // -X
+      { n: [-1, 0, 0], v: [[x0,y0,z0],[x0,y0,z1],[x0,y1,z1],[x0,y1,z0]], uv: [[0,vScale],[uScale,vScale],[uScale,0],[0,0]] },
+      // +Y
+      { n: [0, 1, 0],  v: [[x0,y1,z1],[x1,y1,z1],[x1,y1,z0],[x0,y1,z0]], uv: [[0,vScale],[uScale,vScale],[uScale,0],[0,0]] },
+      // -Y
+      { n: [0, -1, 0], v: [[x0,y0,z0],[x1,y0,z0],[x1,y0,z1],[x0,y0,z1]], uv: [[0,vScale],[uScale,vScale],[uScale,0],[0,0]] }
+    ];
+    for (const f of faces) {
+      const base = buf.p.length / 3;
+      for (let i = 0; i < 4; i++) {
+        buf.p.push(f.v[i][0], f.v[i][1], f.v[i][2]);
+        buf.n.push(f.n[0], f.n[1], f.n[2]);
+        buf.uv.push(f.uv[i][0], f.uv[i][1]);
+      }
+      buf.idx.push(base, base + 1, base + 2, base, base + 2, base + 3);
+    }
+  }
+
+  function createSphereMesh(radius, segs = 14, rings = 10) {
+    const p = [], n = [], uv = [], idx = [];
+    for (let r = 0; r <= rings; r++) {
+      const phi = (r / rings) * Math.PI;
+      for (let s = 0; s <= segs; s++) {
+        const theta = (s / segs) * Math.PI * 2;
+        const nx = Math.sin(phi) * Math.cos(theta);
+        const ny = Math.cos(phi);
+        const nz = Math.sin(phi) * Math.sin(theta);
+        p.push(nx * radius, ny * radius, nz * radius);
+        n.push(nx, ny, nz);
+        uv.push(s / segs, r / rings);
+      }
+    }
+    for (let r = 0; r < rings; r++) {
+      for (let s = 0; s < segs; s++) {
+        const a = r * (segs + 1) + s;
+        const b = a + segs + 1;
+        idx.push(a, a + 1, b, a + 1, b + 1, b);
+      }
+    }
+    return createMesh(p, n, uv, idx);
+  }
+
+  function createTorusMesh(R, r, segs = 24, sides = 8) {
+    const p = [], n = [], uv = [], idx = [];
+    for (let i = 0; i <= segs; i++) {
+      const u = (i / segs) * Math.PI * 2;
+      const cu = Math.cos(u), su = Math.sin(u);
+      for (let j = 0; j <= sides; j++) {
+        const v = (j / sides) * Math.PI * 2;
+        const cv = Math.cos(v), sv = Math.sin(v);
+        const px = (R + r * cv) * cu;
+        const py = r * sv;
+        const pz = (R + r * cv) * su;
+        p.push(px, py, pz);
+        n.push(cv * cu, sv, cv * su);
+        uv.push(i / segs, j / sides);
+      }
+    }
+    for (let i = 0; i < segs; i++) {
+      for (let j = 0; j < sides; j++) {
+        const a = i * (sides + 1) + j;
+        const b = a + sides + 1;
+        idx.push(a, a + 1, b, a + 1, b + 1, b);
+      }
+    }
+    return createMesh(p, n, uv, idx);
+  }
+
+  function createConeMesh(rBot, rTop, height, segs = 12) {
+    const p = [], n = [], uv = [], idx = [];
+    for (let yStep = 0; yStep <= 6; yStep++) {
+      const t = yStep / 6;
+      const y = t * height;
+      const r = rBot * (1 - t) + rTop * t;
+      for (let s = 0; s <= segs; s++) {
+        const th = (s / segs) * Math.PI * 2;
+        const cx = Math.cos(th), sz = Math.sin(th);
+        // Manto desgarrado en la base
+        const jagged = yStep === 0 ? Math.sin(th * 6) * 0.08 : 0;
+        p.push(cx * r, y + jagged, sz * r);
+        n.push(cx, 0.25, sz);
+        uv.push(s / segs, t);
+      }
+    }
+    for (let yStep = 0; yStep < 6; yStep++) {
+      for (let s = 0; s < segs; s++) {
+        const a = yStep * (segs + 1) + s;
+        const b = a + segs + 1;
+        idx.push(a, b, a + 1, b, b + 1, a + 1);
+      }
+    }
+    return createMesh(p, n, uv, idx);
+  }
+
+  function createBoxMesh(sx, sy, sz) {
+    const buf = { p: [], n: [], uv: [], idx: [] };
+    pushBox(buf, -sx / 2, -sy / 2, -sz / 2, sx / 2, sy / 2, sz / 2, 1, 1);
+    return createMesh(buf.p, buf.n, buf.uv, buf.idx);
+  }
+
+  const unitSphere = createSphereMesh(1.0, 16, 12);
+  const pelletSphere = createSphereMesh(0.065, 10, 8);
+  const powerSphere = createSphereMesh(0.145, 16, 12);
+  const powerRing = createTorusMesh(0.22, 0.018, 28, 8);
+  const ghostShroud = createConeMesh(0.32, 0.14, 0.72, 18);
+  const ghostHead = createSphereMesh(0.19, 16, 12);
+  const ghostEye = createSphereMesh(0.036, 10, 8);
+  const ghostTooth = createConeMesh(0.015, 0.001, 0.055, 6);
+  const ghostArm = createBoxMesh(0.055, 0.055, 0.34);
+  const ghostJaw = createBoxMesh(0.18, 0.045, 0.13);
+
+  let worldMeshes = null;
+
+  function buildMazeWorldGeometry() {
+    const floorBuf = { p: [], n: [], uv: [], idx: [] };
+    const ceilBuf  = { p: [], n: [], uv: [], idx: [] };
+    const wallBrickBuf = { p: [], n: [], uv: [], idx: [] };
+    const wallBloodBuf = { p: [], n: [], uv: [], idx: [] };
+    const metalBuf = { p: [], n: [], uv: [], idx: [] };
+
+    // Suelo y techo completos del laberinto (incluyendo bordes del túnel)
+    for (let y = 0; y < MAP_H; y++) {
+      for (let x = 0; x < MAP_W; x++) {
+        if (maze[y][x] === 1) {
+          const isBlood = hash2D(x * 7, y * 13) > 0.78;
+          const target = isBlood ? wallBloodBuf : wallBrickBuf;
+          pushBox(target, x, 0, y, x + 1, WALL_H, y + 1, 1, 1);
+          // Zócalo inferior sutil para relieve arquitectónico real
+          pushBox(wallBrickBuf, x - 0.015, 0, y - 0.015, x + 1.015, 0.09, y + 1.015, 1, 0.12);
+        } else {
+          // Suelo
+          const fb = floorBuf.p.length / 3;
+          floorBuf.p.push(x, 0, y,  x, 0, y + 1,  x + 1, 0, y + 1,  x + 1, 0, y);
+          for (let i = 0; i < 4; i++) floorBuf.n.push(0, 1, 0);
+          floorBuf.uv.push(0, 0, 0, 1, 1, 1, 1, 0);
+          floorBuf.idx.push(fb, fb + 1, fb + 2, fb, fb + 2, fb + 3);
+
+          // Techo
+          const cb = ceilBuf.p.length / 3;
+          ceilBuf.p.push(x, WALL_H, y,  x + 1, WALL_H, y,  x + 1, WALL_H, y + 1,  x, WALL_H, y + 1);
+          for (let i = 0; i < 4; i++) ceilBuf.n.push(0, -1, 0);
+          ceilBuf.uv.push(0, 0, 1, 0, 1, 1, 0, 1);
+          ceilBuf.idx.push(cb, cb + 1, cb + 2, cb, cb + 2, cb + 3);
+
+          // Tubería metálica en el techo en pasillos seleccionados
+          if ((x + y) % 3 === 0) {
+            pushBox(metalBuf, x, WALL_H - 0.08, y + 0.45, x + 1, WALL_H - 0.01, y + 0.54, 1, 0.2);
+          }
+
+          // Puerta de rejas metálicas 3D en la casa de fantasmas
+          if (maze[y][x] === 2) {
+            for (let b = 0; b < 5; b++) {
+              const bx = x + 0.1 + b * 0.2;
+              pushBox(metalBuf, bx - 0.028, 0, y + 0.46, bx + 0.028, WALL_H, y + 0.54, 0.2, 1);
+            }
+            pushBox(metalBuf, x, 0.55, y + 0.45, x + 1, 0.62, y + 0.55, 1, 0.15);
+            pushBox(metalBuf, x, 1.10, y + 0.45, x + 1, 1.17, y + 0.55, 1, 0.15);
+          }
+        }
+      }
+    }
+
+    worldMeshes = {
+      floor: createMesh(floorBuf.p, floorBuf.n, floorBuf.uv, floorBuf.idx),
+      ceil:  createMesh(ceilBuf.p, ceilBuf.n, ceilBuf.uv, ceilBuf.idx),
+      wallBrick: createMesh(wallBrickBuf.p, wallBrickBuf.n, wallBrickBuf.uv, wallBrickBuf.idx),
+      wallBlood: createMesh(wallBloodBuf.p, wallBloodBuf.n, wallBloodBuf.uv, wallBloodBuf.idx),
+      metal: createMesh(metalBuf.p, metalBuf.n, metalBuf.uv, metalBuf.idx)
+    };
+  }
+
+  // =========================================================================
+  // 7. FBOs DE POST-PROCESADO (SCENE + BRIGHT + PING-PONG BLUR)
+  // =========================================================================
+  let fboScene = null, texScene = null, rboDepth = null;
+  let fboBloomA = null, texBloomA = null;
+  let fboBloomB = null, texBloomB = null;
+  let quadVAO = null;
+
+  function initQuad() {
+    quadVAO = gl.createVertexArray();
+    gl.bindVertexArray(quadVAO);
+    const b = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, b);
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1,-1, 1,-1, -1,1, 1,1]), gl.STATIC_DRAW);
+    gl.enableVertexAttribArray(0);
+    gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+    gl.bindVertexArray(null);
+  }
+  initQuad();
+
+  function makeFBO(w, h, withDepth) {
+    const fbo = gl.createFramebuffer();
+    gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
+    const tex = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D, tex);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
+
+    let rbo = null;
+    if (withDepth) {
+      rbo = gl.createRenderbuffer();
+      gl.bindRenderbuffer(gl.RENDERBUFFER, rbo);
+      gl.renderbufferStorage(gl.RENDERBUFFER, gl.DEPTH_COMPONENT24, w, h);
+      gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, rbo);
+    }
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    return { fbo, tex, rbo };
+  }
+
+  let qualityMode = 'ultra';
+  let difficultyMode = 'normal';
+  let bloomEnabled = true;
+  let renderW = 1280, renderH = 720;
+
+  function resizeRenderer() {
+    const dpr = window.devicePixelRatio || 1;
+    const scale = qualityMode === 'ultra' ? Math.min(dpr, 1.5) : qualityMode === 'high' ? 1.0 : 0.72;
+    renderW = Math.max(480, Math.floor(window.innerWidth * scale));
+    renderH = Math.max(320, Math.floor(window.innerHeight * scale));
+    canvas.width = renderW;
+    canvas.height = renderH;
+
+    if (fboScene) {
+      gl.deleteFramebuffer(fboScene); gl.deleteTexture(texScene); gl.deleteRenderbuffer(rboDepth);
+      gl.deleteFramebuffer(fboBloomA); gl.deleteTexture(texBloomA);
+      gl.deleteFramebuffer(fboBloomB); gl.deleteTexture(texBloomB);
+    }
+    const s = makeFBO(renderW, renderH, true);
+    fboScene = s.fbo; texScene = s.tex; rboDepth = s.rbo;
+
+    const bw = Math.max(120, renderW >> 2);
+    const bh = Math.max(80, renderH >> 2);
+    const bA = makeFBO(bw, bh, false);
+    const bB = makeFBO(bw, bh, false);
+    fboBloomA = bA.fbo; texBloomA = bA.tex;
+    fboBloomB = bB.fbo; texBloomB = bB.tex;
+  }
+  resizeRenderer();
+  window.addEventListener('resize', resizeRenderer);
+
+  // =========================================================================
+  // 8. RETRATOS HORROR 2D PARA TARJETAS DEL MENÚ
+  // =========================================================================
+  function paintMenuPortrait(canvasId, bodyHex, glowHex, style) {
+    const c = document.getElementById(canvasId);
+    if (!c) return;
+    const ctx = c.getContext('2d');
+    const S = c.width;
+    ctx.clearRect(0, 0, S, S);
+
+    const halo = ctx.createRadialGradient(S * 0.5, S * 0.45, 4, S * 0.5, S * 0.45, S * 0.48);
+    halo.addColorStop(0, glowHex + '66');
+    halo.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = halo;
+    ctx.fillRect(0, 0, S, S);
+
+    ctx.fillStyle = bodyHex;
+    ctx.beginPath();
+    ctx.arc(S * 0.5, S * 0.44, S * 0.28, Math.PI, 0);
+    ctx.lineTo(S * 0.78, S * 0.85);
+    ctx.lineTo(S * 0.65, S * 0.72);
+    ctx.lineTo(S * 0.50, S * 0.88);
+    ctx.lineTo(S * 0.35, S * 0.72);
+    ctx.lineTo(S * 0.22, S * 0.85);
+    ctx.closePath();
+    ctx.fill();
+
+    // Cuencas negras y ojos brillantes
+    ctx.fillStyle = '#050002';
+    ctx.beginPath();
+    ctx.ellipse(S * 0.38, S * 0.41, S * 0.08, S * 0.1, 0.2, 0, Math.PI * 2);
+    ctx.ellipse(S * 0.62, S * 0.41, S * 0.08, S * 0.1, -0.2, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.fillStyle = glowHex;
+    ctx.beginPath();
+    ctx.arc(S * 0.38, S * 0.41, 3.2, 0, Math.PI * 2);
+    ctx.arc(S * 0.62, S * 0.41, 3.2, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.fillStyle = '#020001';
+    ctx.beginPath();
+    if (style === 'scream') ctx.ellipse(S * 0.5, S * 0.63, S * 0.12, S * 0.14, 0, 0, Math.PI * 2);
+    else ctx.ellipse(S * 0.5, S * 0.62, S * 0.16, S * 0.08, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.fillStyle = '#e7e5e4';
+    for (let i = -2; i <= 2; i++) {
+      const tx = S * 0.5 + i * 5.2;
+      ctx.beginPath();
+      ctx.moveTo(tx - 2, S * 0.56);
+      ctx.lineTo(tx + 2, S * 0.56);
+      ctx.lineTo(tx, S * 0.63);
+      ctx.fill();
+    }
+  }
+  paintMenuPortrait('preview-blinky', '#7f1d1d', '#ff3b3b', 'grin');
+  paintMenuPortrait('preview-pinky',  '#831843', '#ff77bc', 'scream');
+  paintMenuPortrait('preview-inky',   '#155e75', '#22d3ee', 'grin');
+  paintMenuPortrait('preview-clyde',  '#7c2d12', '#fb923c', 'grin');
+
+  // =========================================================================
+  // 9. ESTADO DEL JUEGO, AUDIO Y FÍSICA
+  // =========================================================================
+  const audio = new HorrorAudio();
+  const minimapCanvas = document.getElementById('minimap');
+  const mmCtx = minimapCanvas.getContext('2d');
+
+  let gameState = 'menu';
+  let maze = [];
+  let pellets = [];
+  let totalPellets = 0;
+  let remainingPellets = 0;
+
+  let score = 0;
+  let highScore = Number(localStorage.getItem('pacman_horror_hi') || 0);
+  let level = 1;
+  let lives = 3;
+  let ghostsEatenTotal = 0;
+  let runTimeSec = 0;
+
+  let showRadar = true;
+  let showGhostsOnRadar = true;
+  let flashlightOn = true;
+
+  let modeTimer = 0;
+  let modeIndex = 0;
+  const MODE_SCHEDULE = [
+    { mode: 'scatter', dur: 7 },
+    { mode: 'chase', dur: 20 },
+    { mode: 'scatter', dur: 7 },
+    { mode: 'chase', dur: 20 },
+    { mode: 'scatter', dur: 5 },
+    { mode: 'chase', dur: 20 },
+    { mode: 'scatter', dur: 5 },
+    { mode: 'chase', dur: 99999 }
+  ];
+  let globalGhostMode = 'scatter';
+  let frightenedTimer = 0;
+  let frightenedDuration = 8.5;
+  let ghostCombo = 0;
+  let readyTimer = 0;
+  let levelClearTimer = 0;
+  let elapsedTime = 0;
+
+  let heartbeatTimer = 0;
+  let whisperTimer = 3.5;
+  let breathTimer = 2.0;
+
+  let jumpscareTimer = 0;
+  let jumpscareGhost = 'blinky';
+
+  const player = {
+    x: 9.5,
+    y: 15.5,
+    angle: Math.PI,
+    pitch: -0.04,
+    targetTurn: 0,
+    walkSpeed: 3.15,
+    sprintSpeed: 4.45,
+    stamina: 1.0,
+    exhausted: false,
+    radius: 0.26,
+    bobPhase: 0,
+    lastStepHalfCycle: 0,
+    bobOffsetY: 0,
+    flashLagYaw: 0,
+    flashLagPitch: 0,
+    moving: false,
+    sprinting: false
+  };
+
+  const DIRS = [
+    { name: 'up',    dx: 0,  dy: -1, opp: 2 },
+    { name: 'left',  dx: -1, dy: 0,  opp: 3 },
+    { name: 'down',  dx: 0,  dy: 1,  opp: 0 },
+    { name: 'right', dx: 1,  dy: 0,  opp: 1 }
+  ];
+
+  let ghosts = [];
+
+  function initMaze() {
+    maze = [];
+    pellets = [];
+    totalPellets = 0;
+    for (let y = 0; y < MAP_H; y++) {
+      const row = [];
+      const pRow = [];
+      for (let x = 0; x < MAP_W; x++) {
+        const ch = MAZE_TEMPLATE[y][x];
+        if (ch === '#') { row.push(1); pRow.push(0); }
+        else if (ch === '-') { row.push(2); pRow.push(0); }
+        else {
+          row.push(0);
+          if (ch === '.') { pRow.push(1); totalPellets++; }
+          else if (ch === 'o') { pRow.push(2); totalPellets++; }
+          else pRow.push(0);
+        }
+      }
+      maze.push(row);
+      pellets.push(pRow);
+    }
+    remainingPellets = totalPellets;
+    uploadMazeTexture();
+    buildMazeWorldGeometry();
+  }
+
+  function resetEntities() {
+    player.x = 9.5;
+    player.y = 15.5;
+    player.angle = Math.PI;
+    player.pitch = -0.04;
+    player.targetTurn = 0;
+    player.bobPhase = 0;
+    player.lastStepHalfCycle = 0;
+    player.bobOffsetY = 0;
+    player.flashLagYaw = 0;
+    player.flashLagPitch = 0;
+    player.stamina = 1.0;
+    player.exhausted = false;
+
+    frightenedTimer = 0;
+    ghostCombo = 0;
+    modeIndex = 0;
+    modeTimer = 0;
+    globalGhostMode = 'scatter';
+
+    const diffMult = difficultyMode === 'nightmare' ? 1.14 : difficultyMode === 'classic' ? 0.92 : 1.0;
+    const speedBoost = Math.min(1.15, (level - 1) * 0.14);
+
+    ghosts = [
+      { id: 'blinky', name: 'Blinky', x: 9.5,  y: 7.5, dir: 1, state: 'normal', releaseDelay: 0,    scatterX: 17, scatterY: 1,  baseSpeed: (2.35 + speedBoost) * diffMult, color: '#ef4444', rgb: [1.0, 0.14, 0.14], light: [2.3, 0.22, 0.22] },
+      { id: 'pinky',  name: 'Pinky',  x: 9.5,  y: 9.5, dir: 0, state: 'house',  releaseDelay: 2.0,  scatterX: 1,  scatterY: 1,  baseSpeed: (2.28 + speedBoost) * diffMult, color: '#f472b6', rgb: [0.95, 0.35, 0.65], light: [1.9, 0.48, 1.05] },
+      { id: 'inky',   name: 'Inky',   x: 8.5,  y: 9.5, dir: 0, state: 'house',  releaseDelay: 5.5,  scatterX: 17, scatterY: 19, baseSpeed: (2.22 + speedBoost) * diffMult, color: '#22d3ee', rgb: [0.12, 0.85, 0.95], light: [0.22, 1.55, 2.0] },
+      { id: 'clyde',  name: 'Clyde',  x: 10.5, y: 9.5, dir: 0, state: 'house',  releaseDelay: 10.0, scatterX: 1,  scatterY: 19, baseSpeed: (2.15 + speedBoost) * diffMult, color: '#fb923c', rgb: [0.95, 0.45, 0.12], light: [2.0, 0.78, 0.18] }
+    ];
+  }
+
+  function applySettingsFromUI() {
+    showRadar = document.getElementById('opt-radar').checked;
+    showGhostsOnRadar = document.getElementById('opt-ghosts-radar').checked;
+    bloomEnabled = document.getElementById('opt-bloom').checked;
+    audio.setMusicEnabled(document.getElementById('opt-music').checked);
+    document.getElementById('minimap-wrap').style.display = showRadar ? 'block' : 'none';
+    resizeRenderer();
+  }
+
+  function startNewGame() {
+    audio.init();
+    applySettingsFromUI();
+
+    score = 0;
+    level = 1;
+    lives = difficultyMode === 'nightmare' ? 2 : 3;
+    ghostsEatenTotal = 0;
+    runTimeSec = 0;
+    flashlightOn = true;
+    frightenedDuration = difficultyMode === 'nightmare' ? 6.5 : 8.5;
+
+    initMaze();
+    resetEntities();
+    beginReadyPhase('SOBREVIVE AL LABERINTO');
+    updateHUD();
+
+    document.getElementById('start-screen').style.display = 'none';
+    document.getElementById('gameover-screen').style.display = 'none';
+    document.getElementById('pause-screen').style.display = 'none';
+    document.getElementById('hud').style.display = 'block';
+    requestPointerLockSafe();
+  }
+
+  function returnToMenu() {
+    gameState = 'menu';
+    if (document.pointerLockElement === canvas && document.exitPointerLock) document.exitPointerLock();
+    document.getElementById('hud').style.display = 'none';
+    document.getElementById('pause-screen').style.display = 'none';
+    document.getElementById('gameover-screen').style.display = 'none';
+    document.getElementById('start-screen').style.display = 'flex';
+    document.getElementById('menu-hi-badge').textContent = `RÉCORD: ${highScore}`;
+    initMaze();
+    resetEntities();
+    audio.updateMusicTension(0, false);
+  }
+
+  function startNextLevel() {
+    level++;
+    frightenedDuration = Math.max(3.8, (difficultyMode === 'nightmare' ? 6.5 : 8.5) - (level - 1) * 0.7);
+    initMaze();
+    resetEntities();
+    beginReadyPhase(`NIVEL ${level} — MÁS OSCURO Y LETAL`);
+    updateHUD();
+  }
+
+  function beginReadyPhase(msg) {
+    gameState = 'ready';
+    readyTimer = 2.0;
+    showCenterMessage(msg, 1950);
+  }
+
+  // =========================================================================
+  // 10. CONTROLES (WASD + RATÓN COMPLETO X/Y + POINTER LOCK)
+  // =========================================================================
+  const keys = {};
+  let isDragging = false;
+  let lastMouseX = 0, lastMouseY = 0;
+
+  window.addEventListener('keydown', (e) => {
+    keys[e.code] = true;
+    if (e.code === 'KeyV') {
+      audio.init();
+      const muted = audio.toggleMute();
+      showCenterMessage(muted ? 'AUDIO SILENCIADO' : 'AUDIO ACTIVADO', 1100);
+    }
+    if (gameState === 'playing' || gameState === 'ready') {
+      if (e.code === 'Space') {
+        e.preventDefault();
+        if (Math.abs(player.targetTurn) < 0.05) player.targetTurn = Math.PI;
+      } else if (e.code === 'KeyF') {
+        flashlightOn = !flashlightOn;
+        audio.playFlashlightClick();
+        const fl = document.getElementById('hud-flash-state');
+        fl.textContent = flashlightOn ? 'LINTERNA ON' : 'LINTERNA OFF';
+        fl.style.color = flashlightOn ? '#fde68a' : '#94a3b8';
+      } else if (e.code === 'KeyM') {
+        showRadar = !showRadar;
+        document.getElementById('minimap-wrap').style.display = showRadar ? 'block' : 'none';
+      } else if (e.code === 'KeyP') {
+        togglePause();
+      }
+    } else if (gameState === 'paused' && (e.code === 'KeyP' || e.code === 'Escape')) {
+      togglePause();
+    }
+  });
+
+  window.addEventListener('keyup', (e) => { keys[e.code] = false; });
+
+  function requestPointerLockSafe() {
+    try {
+      if (canvas.requestPointerLock) {
+        const res = canvas.requestPointerLock();
+        if (res && res.catch) res.catch(() => {});
+      }
+    } catch (_) {}
+  }
+
+  canvas.addEventListener('click', () => {
+    if (gameState === 'playing' || gameState === 'ready') {
+      audio.init();
+      requestPointerLockSafe();
+    }
+  });
+
+  canvas.addEventListener('mousedown', (e) => {
+    isDragging = true;
+    lastMouseX = e.clientX;
+    lastMouseY = e.clientY;
+  });
+  window.addEventListener('mouseup', () => { isDragging = false; });
+
+  window.addEventListener('mousemove', (e) => {
+    if (gameState !== 'playing' && gameState !== 'ready') return;
+    let dx = 0, dy = 0;
+    if (document.pointerLockElement === canvas) {
+      dx = e.movementX * 0.0024;
+      dy = e.movementY * 0.0020;
+    } else if (isDragging) {
+      dx = (e.clientX - lastMouseX) * 0.006;
+      dy = (e.clientY - lastMouseY) * 0.005;
+      lastMouseX = e.clientX;
+      lastMouseY = e.clientY;
+    }
+    if (dx !== 0 || dy !== 0) {
+      player.angle += dx;
+      player.pitch = Math.max(-0.55, Math.min(0.45, player.pitch - dy));
+      player.flashLagYaw = Math.max(-0.18, Math.min(0.18, player.flashLagYaw - dx * 1.4));
+      player.flashLagPitch = Math.max(-0.14, Math.min(0.14, player.flashLagPitch + dy * 1.4));
+    }
+  });
+
+  document.addEventListener('pointerlockchange', () => {
+    if (document.pointerLockElement !== canvas && gameState === 'playing') togglePause(true);
+  });
+
+  function togglePause(forcePause = false) {
+    if (gameState === 'playing' || forcePause) {
+      if (gameState !== 'playing') return;
+      gameState = 'paused';
+      document.getElementById('pause-screen').style.display = 'flex';
+      if (document.pointerLockElement === canvas && document.exitPointerLock) document.exitPointerLock();
+    } else if (gameState === 'paused') {
+      gameState = 'playing';
+      document.getElementById('pause-screen').style.display = 'none';
+      requestPointerLockSafe();
+    }
+  }
+
+  function wireSegmentedGroup(groupId, onChange) {
+    const group = document.getElementById(groupId);
+    group.querySelectorAll('.seg-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        audio.init();
+        group.querySelectorAll('.seg-btn').forEach(b => b.classList.remove('active'));
+        btn.classList.add('active');
+        onChange(btn.dataset.val);
+      });
+    });
+  }
+  wireSegmentedGroup('diff-group', (val) => { difficultyMode = val; });
+  wireSegmentedGroup('qual-group', (val) => { qualityMode = val; resizeRenderer(); });
+
+  const volSlider = document.getElementById('opt-volume');
+  const pauseVolSlider = document.getElementById('pause-volume');
+  function syncVolumeUI(val) {
+    const pct = Math.round(val);
+    volSlider.value = pct;
+    pauseVolSlider.value = pct;
+    document.getElementById('vol-label').textContent = `${pct}%`;
+    document.getElementById('pause-vol-label').textContent = `${pct}%`;
+    audio.setVolume(pct / 100);
+  }
+  volSlider.addEventListener('input', (e) => { audio.init(); syncVolumeUI(e.target.value); });
+  pauseVolSlider.addEventListener('input', (e) => { audio.init(); syncVolumeUI(e.target.value); });
+
+  document.getElementById('opt-music').addEventListener('change', (e) => { audio.init(); audio.setMusicEnabled(e.target.checked); });
+  document.getElementById('opt-bloom').addEventListener('change', applySettingsFromUI);
+  document.getElementById('opt-radar').addEventListener('change', applySettingsFromUI);
+  document.getElementById('opt-ghosts-radar').addEventListener('change', applySettingsFromUI);
+
+  document.getElementById('btn-test-audio').addEventListener('click', () => {
+    audio.init();
+    audio.playFootstep(false);
+    setTimeout(() => audio.playFootstep(false), 320);
+    setTimeout(() => audio.playPellet(), 580);
+  });
+
+  document.getElementById('btn-start').addEventListener('click', startNewGame);
+  document.getElementById('btn-resume').addEventListener('click', () => togglePause(false));
+  document.getElementById('btn-restart-pause').addEventListener('click', startNewGame);
+  document.getElementById('btn-menu-pause').addEventListener('click', returnToMenu);
+  document.getElementById('btn-restart').addEventListener('click', startNewGame);
+  document.getElementById('btn-menu-gameover').addEventListener('click', returnToMenu);
+
+  window.addEventListener('pointerdown', () => audio.init(), { once: true });
+
+  // =========================================================================
+  // 11. FÍSICA DEL JUGADOR Y FANTASMAS
+  // =========================================================================
+  function isWallForPlayer(gx, gy) {
+    if (gy === TUNNEL_ROW && (gx < 0 || gx >= MAP_W)) return false;
+    if (gx < 0 || gx >= MAP_W || gy < 0 || gy >= MAP_H) return true;
+    return maze[gy][gx] !== 0;
+  }
+
+  function canStandAt(nx, ny, rad) {
+    const minX = Math.floor(nx - rad), maxX = Math.floor(nx + rad);
+    const minY = Math.floor(ny - rad), maxY = Math.floor(ny + rad);
+    for (let gy = minY; gy <= maxY; gy++) {
+      for (let gx = minX; gx <= maxX; gx++) {
+        if (isWallForPlayer(gx, gy)) return false;
+      }
+    }
+    return true;
+  }
+
+  function updatePlayer(dt) {
+    runTimeSec += dt;
+
+    if (Math.abs(player.targetTurn) > 0.001) {
+      const step = Math.min(Math.abs(player.targetTurn), dt * 11.8);
+      player.angle += step;
+      player.targetTurn -= step;
+    }
+
+    const turnSpeed = 2.65;
+    if (keys['ArrowLeft'] || keys['KeyQ']) {
+      player.angle -= turnSpeed * dt;
+      player.flashLagYaw = Math.min(0.16, player.flashLagYaw + dt * 0.45);
+    }
+    if (keys['ArrowRight'] || keys['KeyE']) {
+      player.angle += turnSpeed * dt;
+      player.flashLagYaw = Math.max(-0.16, player.flashLagYaw - dt * 0.45);
+    }
+
+    player.flashLagYaw *= Math.pow(0.015, dt);
+    player.flashLagPitch *= Math.pow(0.015, dt);
+
+    let fwd = 0, strafe = 0;
+    if (keys['KeyW'] || keys['ArrowUp']) fwd += 1;
+    if (keys['KeyS'] || keys['ArrowDown']) fwd -= 1;
+    if (keys['KeyA']) strafe -= 1;
+    if (keys['KeyD']) strafe += 1;
+
+    const len = Math.hypot(fwd, strafe);
+    player.moving = len > 0;
+
+    const wantsSprint = (keys['ShiftLeft'] || keys['ShiftRight']) && player.moving && !player.exhausted;
+    if (wantsSprint && player.stamina > 0) {
+      player.sprinting = true;
+      player.stamina = Math.max(0, player.stamina - dt * 0.34);
+      if (player.stamina <= 0.01) {
+        player.exhausted = true;
+        audio.playBreath(true);
+      }
+    } else {
+      player.sprinting = false;
+      player.stamina = Math.min(1, player.stamina + dt * (player.moving ? 0.14 : 0.28));
+      if (player.exhausted && player.stamina > 0.32) player.exhausted = false;
+    }
+    document.getElementById('stamina-fill').style.width = `${(player.stamina * 100).toFixed(1)}%`;
+
+    if (len > 0) {
+      fwd /= len; strafe /= len;
+      const moveSpeed = player.sprinting ? player.sprintSpeed : player.walkSpeed;
+      const cos = Math.cos(player.angle);
+      const sin = Math.sin(player.angle);
+      const vx = (cos * fwd - sin * strafe) * moveSpeed * dt;
+      const vy = (sin * fwd + cos * strafe) * moveSpeed * dt;
+
+      let actuallyMoved = false;
+      if (canStandAt(player.x + vx, player.y, player.radius)) { player.x += vx; actuallyMoved = true; }
+      if (canStandAt(player.x, player.y + vy, player.radius)) { player.y += vy; actuallyMoved = true; }
+
+      if (Math.floor(player.y) === TUNNEL_ROW) {
+        if (player.x < 0.05) player.x = MAP_W - 0.08;
+        else if (player.x > MAP_W - 0.05) player.x = 0.08;
+      }
+
+      if (actuallyMoved) {
+        const freq = player.sprinting ? 14.5 : 10.2;
+        player.bobPhase += dt * freq;
+        const amp = player.sprinting ? 0.036 : 0.022;
+        player.bobOffsetY = Math.sin(player.bobPhase) * amp;
+
+        const halfCycle = Math.floor(player.bobPhase / Math.PI);
+        if (halfCycle !== player.lastStepHalfCycle) {
+          player.lastStepHalfCycle = halfCycle;
+          audio.playFootstep(player.sprinting);
+        }
+      }
+    } else {
+      player.bobOffsetY = Math.sin(elapsedTime * 2.1) * 0.008;
+    }
+
+    if (player.stamina < 0.35) {
+      breathTimer -= dt;
+      if (breathTimer <= 0) {
+        audio.playBreath(true);
+        breathTimer = 0.95;
+      }
+    }
+
+    const gx = Math.floor(player.x);
+    const gy = Math.floor(player.y);
+    if (gx >= 0 && gx < MAP_W && gy >= 0 && gy < MAP_H) {
+      const p = pellets[gy][gx];
+      if (p > 0) {
+        const distToCenter = Math.hypot(player.x - (gx + 0.5), player.y - (gy + 0.5));
+        if (distToCenter < 0.5) {
+          pellets[gy][gx] = 0;
+          remainingPellets--;
+          if (p === 1) {
+            addScore(10);
+            audio.playPellet();
+          } else if (p === 2) {
+            addScore(50);
+            activatePowerMode();
+            audio.playPowerPellet();
+            triggerScreenFlash('rgba(56, 189, 248, 0.34)');
+          }
+          updateHUD();
+
+          if (remainingPellets <= 0) {
+            gameState = 'levelclear';
+            levelClearTimer = 2.6;
+            audio.playLevelClear();
+            showCenterMessage('¡SELLO ROTO! AVANZANDO...', 2500);
+          }
+        }
+      }
+    }
+  }
+
+  function activatePowerMode() {
+    frightenedTimer = frightenedDuration;
+    ghostCombo = 0;
+    for (const g of ghosts) {
+      if (g.state === 'normal' || g.state === 'frightened') {
+        g.state = 'frightened';
+        g.dir = DIRS[g.dir].opp;
+      }
+    }
+  }
+
+  function isTileWalkableForGhost(gx, gy, allowGate) {
+    if (gy === TUNNEL_ROW && (gx < 0 || gx >= MAP_W)) return true;
+    if (gx < 0 || gx >= MAP_W || gy < 0 || gy >= MAP_H) return false;
+    const cell = maze[gy][gx];
+    if (cell === 1) return false;
+    if (cell === 2) return allowGate;
+    return true;
+  }
+
+  function getGhostTarget(g) {
+    if (g.state === 'eaten') return { x: 9, y: 7 };
+    if (globalGhostMode === 'scatter') return { x: g.scatterX, y: g.scatterY };
+
+    const px = Math.floor(player.x);
+    const py = Math.floor(player.y);
+    const lookX = Math.round(Math.cos(player.angle));
+    const lookY = Math.round(Math.sin(player.angle));
+
+    if (g.id === 'blinky') return { x: px, y: py };
+    if (g.id === 'pinky') return { x: px + lookX * 4, y: py + lookY * 4 };
+    if (g.id === 'inky') {
+      const blinky = ghosts[0];
+      const pivotX = px + lookX * 2;
+      const pivotY = py + lookY * 2;
+      return { x: pivotX + (pivotX - Math.floor(blinky.x)), y: pivotY + (pivotY - Math.floor(blinky.y)) };
+    }
+    const d = Math.hypot(g.x - player.x, g.y - player.y);
+    return d > 6.5 ? { x: px, y: py } : { x: g.scatterX, y: g.scatterY };
+  }
+
+  function chooseNextDirection(g, gx, gy) {
+    const opp = DIRS[g.dir].opp;
+    const valid = [];
+    for (let i = 0; i < 4; i++) {
+      if (i === opp) continue;
+      const nx = gx + DIRS[i].dx;
+      const ny = gy + DIRS[i].dy;
+      if (isTileWalkableForGhost(nx, ny, false)) valid.push({ dir: i, nx, ny });
+    }
+    if (valid.length === 0) {
+      const nx = gx + DIRS[opp].dx;
+      const ny = gy + DIRS[opp].dy;
+      return isTileWalkableForGhost(nx, ny, false) ? opp : g.dir;
+    }
+    if (g.state === 'frightened') return valid[Math.floor(Math.random() * valid.length)].dir;
+
+    const target = getGhostTarget(g);
+    let bestDir = valid[0].dir, bestDist = Infinity;
+    for (const opt of valid) {
+      const d2 = (opt.nx - target.x) ** 2 + (opt.ny - target.y) ** 2;
+      if (d2 < bestDist) { bestDist = d2; bestDir = opt.dir; }
+    }
+    return bestDir;
+  }
+
+  let currentDangerIntensity = 0;
+
+  function updateGhosts(dt) {
+    if (frightenedTimer > 0) {
+      frightenedTimer -= dt;
+      if (frightenedTimer <= 0) {
+        frightenedTimer = 0;
+        for (const g of ghosts) if (g.state === 'frightened') g.state = 'normal';
+      }
+    } else {
+      modeTimer += dt;
+      if (modeTimer >= MODE_SCHEDULE[modeIndex].dur) {
+        modeTimer = 0;
+        modeIndex = Math.min(modeIndex + 1, MODE_SCHEDULE.length - 1);
+        const newMode = MODE_SCHEDULE[modeIndex].mode;
+        if (newMode !== globalGhostMode) {
+          globalGhostMode = newMode;
+          for (const g of ghosts) if (g.state === 'normal') g.dir = DIRS[g.dir].opp;
+        }
+      }
+    }
+
+    let minDangerDist = Infinity;
+    let nearestGhost = null;
+
+    for (const g of ghosts) {
+      if (g.state === 'house') {
+        g.releaseDelay -= dt;
+        g.y = 9.5 + Math.sin(elapsedTime * 5 + g.x) * 0.14;
+        if (g.releaseDelay <= 0) g.state = 'exiting';
+        continue;
+      }
+      if (g.state === 'exiting') {
+        const sp = 2.0 * dt;
+        if (Math.abs(g.x - 9.5) > 0.05) {
+          g.x += Math.sign(9.5 - g.x) * Math.min(sp, Math.abs(9.5 - g.x));
+        } else {
+          g.x = 9.5;
+          g.y -= sp;
+          if (g.y <= 7.5) {
+            g.y = 7.5;
+            g.dir = Math.random() < 0.5 ? 1 : 3;
+            g.state = frightenedTimer > 0 ? 'frightened' : 'normal';
+          }
+        }
+        continue;
+      }
+      if (g.state === 'entering') {
+        const sp = 3.2 * dt;
+        g.x = 9.5;
+        g.y += sp;
+        if (g.y >= 9.5) { g.y = 9.5; g.state = 'house'; g.releaseDelay = 1.2; }
+        continue;
+      }
+
+      let speed = g.baseSpeed;
+      if (g.state === 'frightened') speed *= 0.58;
+      else if (g.state === 'eaten') speed = 5.5;
+      else if (Math.floor(g.y) === TUNNEL_ROW && (g.x < 3 || g.x > MAP_W - 3)) speed *= 0.65;
+
+      let remaining = speed * dt;
+      while (remaining > 0) {
+        const gx = Math.floor(g.x), gy = Math.floor(g.y);
+        const cx = gx + 0.5, cy = gy + 0.5;
+
+        if (g.state === 'eaten' && gx === 9 && gy === 7 && Math.hypot(g.x - 9.5, g.y - 7.5) < 0.14) {
+          g.x = 9.5; g.y = 7.5; g.state = 'entering'; break;
+        }
+
+        const dirObj = DIRS[g.dir];
+        const toCenter = (cx - g.x) * dirObj.dx + (cy - g.y) * dirObj.dy;
+        if (toCenter > 0 && toCenter <= remaining) {
+          g.x = cx; g.y = cy; remaining -= toCenter;
+          g.dir = chooseNextDirection(g, gx, gy);
+        } else {
+          if (Math.abs(g.x - cx) < 0.001 && Math.abs(g.y - cy) < 0.001) {
+            if (!isTileWalkableForGhost(gx + dirObj.dx, gy + dirObj.dy, false)) {
+              g.dir = chooseNextDirection(g, gx, gy);
+            }
+          }
+          const d2 = DIRS[g.dir];
+          const step = Math.min(remaining, 0.25);
+          g.x += d2.dx * step; g.y += d2.dy * step; remaining -= step;
+          if (gy === TUNNEL_ROW) {
+            if (g.x < 0.05) g.x = MAP_W - 0.08;
+            else if (g.x > MAP_W - 0.05) g.x = 0.08;
+          }
+        }
+      }
+
+      const dist = Math.hypot(g.x - player.x, g.y - player.y);
+      if (g.state === 'normal' && dist < minDangerDist) {
+        minDangerDist = dist;
+        nearestGhost = g;
+      }
+
+      if (dist < 0.52) {
+        if (g.state === 'frightened') {
+          g.state = 'eaten';
+          ghostCombo++;
+          ghostsEatenTotal++;
+          const pts = 200 * Math.pow(2, ghostCombo - 1);
+          addScore(pts);
+          audio.playGhostEaten();
+          triggerScreenFlash('rgba(125, 211, 252, 0.25)');
+          showFloatingBonus(`+${pts} ¡DEVORADO!`);
+          updateHUD();
+        } else if (g.state === 'normal') {
+          triggerJumpscare(g.id);
+          return;
+        }
+      }
+    }
+
+    const dangerVig = document.getElementById('danger-vignette');
+    const threatEl = document.getElementById('hud-threat');
+    currentDangerIntensity = 0;
+
+    if (minDangerDist < 6.4) {
+      currentDangerIntensity = Math.max(0, Math.min(1, (6.4 - minDangerDist) / 5.4));
+      const pulse = 0.55 + 0.45 * Math.sin(elapsedTime * (5.5 + currentDangerIntensity * 13));
+      dangerVig.style.boxShadow = `inset 0 0 ${80 + currentDangerIntensity * 120}px rgba(195, 0, 15, ${(currentDangerIntensity * 0.68 * pulse).toFixed(3)})`;
+      threatEl.style.display = currentDangerIntensity > 0.22 ? 'inline' : 'none';
+
+      heartbeatTimer -= dt;
+      if (heartbeatTimer <= 0) {
+        audio.playHeartbeat(currentDangerIntensity);
+        heartbeatTimer = 1.05 - currentDangerIntensity * 0.72;
+      }
+
+      whisperTimer -= dt;
+      if (whisperTimer <= 0 && currentDangerIntensity > 0.3 && nearestGhost) {
+        const angToGhost = Math.atan2(nearestGhost.y - player.y, nearestGhost.x - player.x);
+        audio.playSpatialWhisper(Math.sin(angToGhost - player.angle));
+        whisperTimer = 2.6 + Math.random() * 3.5;
+      }
+    } else {
+      dangerVig.style.boxShadow = 'inset 0 0 140px rgba(180, 0, 0, 0)';
+      threatEl.style.display = 'none';
+      heartbeatTimer = Math.min(heartbeatTimer, 0.2);
+    }
+
+    audio.updateMusicTension(currentDangerIntensity, frightenedTimer > 0);
+
+    const pwWrap = document.getElementById('power-bar-wrap');
+    if (frightenedTimer > 0) {
+      pwWrap.style.display = 'block';
+      document.getElementById('power-bar-fill').style.width = `${Math.max(0, (frightenedTimer / frightenedDuration) * 100)}%`;
+    } else {
+      pwWrap.style.display = 'none';
+    }
+  }
+
+  function triggerJumpscare(ghostId) {
+    gameState = 'jumpscare';
+    jumpscareGhost = ghostId;
+    jumpscareTimer = 1.05;
+    audio.playJumpscare();
+  }
+
+  // =========================================================================
+  // 12. RENDERIZADO 3D WEBGL2 (MUNDO + FANTASMAS 3D ARTICULADOS + BLOOM)
+  // =========================================================================
+  const uSceneLoc = {
+    proj: gl.getUniformLocation(progScene, 'uProj'),
+    view: gl.getUniformLocation(progScene, 'uView'),
+    model: gl.getUniformLocation(progScene, 'uModel'),
+    time: gl.getUniformLocation(progScene, 'uTime'),
+    clothAnim: gl.getUniformLocation(progScene, 'uClothAnim'),
+    albedoRough: gl.getUniformLocation(progScene, 'uAlbedoRoughTex'),
+    normal: gl.getUniformLocation(progScene, 'uNormalTex'),
+    mazeTex: gl.getUniformLocation(progScene, 'uMazeTex'),
+    camPos: gl.getUniformLocation(progScene, 'uCamPos'),
+    flashPos: gl.getUniformLocation(progScene, 'uFlashPos'),
+    flashDir: gl.getUniformLocation(progScene, 'uFlashDir'),
+    flashPower: gl.getUniformLocation(progScene, 'uFlashPower'),
+    emissive: gl.getUniformLocation(progScene, 'uEmissive'),
+    tint: gl.getUniformLocation(progScene, 'uTint'),
+    useTex: gl.getUniformLocation(progScene, 'uUseTex'),
+    metalness: gl.getUniformLocation(progScene, 'uMetalness'),
+    flatRough: gl.getUniformLocation(progScene, 'uFlatRough'),
+    numLights: gl.getUniformLocation(progScene, 'uNumLights'),
+    lightPos: gl.getUniformLocation(progScene, 'uLightPos[0]'),
+    lightCol: gl.getUniformLocation(progScene, 'uLightCol[0]'),
+    powerMode: gl.getUniformLocation(progScene, 'uPowerMode'),
+    shadowsEnabled: gl.getUniformLocation(progScene, 'uShadowsEnabled')
+  };
+
+  function bindMaterial(mat) {
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, mat.albedoRough);
+    gl.activeTexture(gl.TEXTURE1);
+    gl.bindTexture(gl.TEXTURE_2D, mat.normal);
+    gl.uniform1i(uSceneLoc.albedoRough, 0);
+    gl.uniform1i(uSceneLoc.normal, 1);
+  }
+
+  function drawMesh(mesh, modelMat, tint, emissive, useTex = 1, cloth = 0, metalness = 0, flatRough = 0.4) {
+    gl.uniformMatrix4fv(uSceneLoc.model, false, modelMat);
+    gl.uniform3fv(uSceneLoc.tint, tint);
+    gl.uniform3fv(uSceneLoc.emissive, emissive);
+    gl.uniform1f(uSceneLoc.useTex, useTex);
+    gl.uniform1f(uSceneLoc.clothAnim, cloth);
+    gl.uniform1f(uSceneLoc.metalness, metalness);
+    gl.uniform1f(uSceneLoc.flatRough, flatRough);
+
+    gl.bindVertexArray(mesh.vao);
+    gl.drawElements(gl.TRIANGLES, mesh.count, gl.UNSIGNED_INT, 0);
+  }
+
+  const IDENTITY_MAT = new Float32Array([1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1]);
+
+  function draw3DGhost(g, isJumpscareTarget = false) {
+    const isEaten = g.state === 'eaten' || g.state === 'entering';
+    const isFright = g.state === 'frightened';
+    const isFlashing = isFright && frightenedTimer < 2.2 && (Math.floor(elapsedTime * 10) % 2 === 0);
+
+    let bodyColor = g.rgb;
+    let eyeGlow = [g.light[0] * 1.4, g.light[1] * 1.4, g.light[2] * 1.4];
+    if (isFright) {
+      bodyColor = isFlashing ? [0.85, 0.90, 0.98] : [0.10, 0.30, 0.95];
+      eyeGlow = isFlashing ? [2.2, 0.25, 0.25] : [0.7, 1.5, 2.8];
+    }
+
+    // Orientación mirando hacia el jugador para que siempre te mire fijamente
+    const yawToPlayer = Math.atan2(player.x - g.x, player.y - g.y);
+    const hover = isJumpscareTarget ? 0 : Math.sin(elapsedTime * 5.2 + g.x) * 0.05;
+    const gx = g.x;
+    const gz = g.y;
+
+    gl.disable(gl.CULL_FACE);
+
+    if (!isEaten) {
+      // 1. Manto / cuerpo desgarrado ondulante
+      bindMaterial(materials.ghostFlesh);
+      const shroudMat = mat4ModelTRS(gx, 0.05 + hover, gz, 0, yawToPlayer, 0, 1, 1, 1);
+      drawMesh(ghostShroud, shroudMat, bodyColor, [bodyColor[0] * 0.08, bodyColor[1] * 0.08, bodyColor[2] * 0.08], 1, 1, 0.0, 0.45);
+
+      // 2. Cráneo / cabeza
+      const headY = 0.78 + hover;
+      const twitch = isJumpscareTarget ? (Math.random() - 0.5) * 0.14 : Math.sin(elapsedTime * 19 + g.x) * 0.02;
+      const headMat = mat4ModelTRS(gx, headY, gz, twitch, yawToPlayer, twitch * 0.6, 1.0, 1.12, 1.0);
+      drawMesh(ghostHead, headMat, bodyColor, [bodyColor[0] * 0.1, bodyColor[1] * 0.1, bodyColor[2] * 0.1], 1, 0, 0.0, 0.36);
+
+      // 3. Cuencas negras profundas + Mandíbula abierta con dientes afilados
+      const dist = Math.hypot(gx - player.x, gz - player.y);
+      const jawOpen = isJumpscareTarget ? 0.45 : (0.12 + Math.max(0, 1 - dist / 4.0) * 0.22 + Math.abs(Math.sin(elapsedTime * 8)) * 0.1);
+      const fwdX = Math.sin(yawToPlayer), fwdZ = Math.cos(yawToPlayer);
+      const rightX = Math.cos(yawToPlayer), rightZ = -Math.sin(yawToPlayer);
+
+      // Cavidad oscura de la boca
+      const jawMat = mat4ModelTRS(
+        gx + fwdX * 0.13, headY - 0.10 - jawOpen * 0.15, gz + fwdZ * 0.13,
+        jawOpen, yawToPlayer, 0, 1, 1, 1
+      );
+      drawMesh(ghostJaw, jawMat, [0.04, 0.01, 0.01], [0, 0, 0], 0, 0, 0, 0.2);
+
+      // Dientes blancos sangrientos
+      for (let t = -2; t <= 2; t++) {
+        const off = t * 0.032;
+        const tMat = mat4ModelTRS(
+          gx + fwdX * 0.175 + rightX * off,
+          headY - 0.06,
+          gz + fwdZ * 0.175 + rightZ * off,
+          Math.PI, yawToPlayer, 0, 1, 1, 1
+        );
+        drawMesh(ghostTooth, tMat, [0.95, 0.90, 0.85], [0.08, 0.02, 0.02], 0, 0, 0, 0.25);
+      }
+
+      // Brazos con garras extendidos hacia ti
+      for (const side of [-1, 1]) {
+        const armMat = mat4ModelTRS(
+          gx + rightX * side * 0.22 + fwdX * 0.14,
+          0.56 + hover + Math.sin(elapsedTime * 6 + side) * 0.04,
+          gz + rightZ * side * 0.22 + fwdZ * 0.14,
+          -0.25, yawToPlayer + side * 0.15, 0, 1, 1, 1
+        );
+        drawMesh(ghostArm, armMat, bodyColor, [0, 0, 0], 1, 0, 0, 0.45);
+      }
+    }
+
+    // 4. Ojos luminosos 3D (siempre visibles incluso en eaten)
+    const eyeY = (isEaten ? 0.74 : 0.82) + hover;
+    const fwdX = Math.sin(yawToPlayer), fwdZ = Math.cos(yawToPlayer);
+    const rightX = Math.cos(yawToPlayer), rightZ = -Math.sin(yawToPlayer);
+    for (const side of [-1, 1]) {
+      // Cuenca negra detrás del ojo
+      if (!isEaten) {
+        const sockMat = mat4ModelTRS(
+          gx + fwdX * 0.145 + rightX * side * 0.072,
+          eyeY,
+          gz + fwdZ * 0.145 + rightZ * side * 0.072,
+          0, yawToPlayer, 0, 1.4, 1.7, 0.8
+        );
+        drawMesh(ghostEye, sockMat, [0.01, 0.0, 0.0], [0, 0, 0], 0, 0, 0, 0.9);
+      }
+      // Pupila brillante que te taladra la mirada
+      const eMat = mat4ModelTRS(
+        gx + fwdX * 0.175 + rightX * side * 0.072,
+        eyeY,
+        gz + fwdZ * 0.175 + rightZ * side * 0.072,
+        0, yawToPlayer, 0, 0.72, 0.72, 0.72
+      );
+      drawMesh(ghostEye, eMat, [1, 1, 1], isEaten ? [1.2, 2.2, 3.2] : eyeGlow, 0, 0, 0, 0.1);
+    }
+
+    gl.enable(gl.CULL_FACE);
+  }
+
+  function renderWebGL3D() {
+    // Cámara en 3D (durante jumpscare la cámara tiembla violentamente frente al fantasma)
+    let camX = player.x;
+    let camY = 0.68 + player.bobOffsetY;
+    let camZ = player.y;
+    let lookYaw = player.angle;
+    let lookPitch = player.pitch;
+    let fovDeg = 68;
+    let jsFactor = 0;
+
+    if (gameState === 'jumpscare') {
+      const g = ghosts.find(it => it.id === jumpscareGhost) || ghosts[0];
+      const prog = 1 - Math.max(0, jumpscareTimer / 1.05);
+      jsFactor = 1.0;
+      const ang = Math.atan2(g.y - player.y, g.x - player.x);
+      lookYaw = ang + (Math.random() - 0.5) * 0.22;
+      lookPitch = 0.04 + (Math.random() - 0.5) * 0.18;
+      // Acercar el fantasma a 0.42 unidades de la lente
+      camX = g.x - Math.cos(ang) * (0.75 - prog * 0.34);
+      camZ = g.y - Math.sin(ang) * (0.75 - prog * 0.34);
+      camY = 0.76 + (Math.random() - 0.5) * 0.09;
+      fovDeg = 74 - prog * 18;
+    }
+
+    const cosP = Math.cos(lookPitch), sinP = Math.sin(lookPitch);
+    const fx = Math.cos(lookYaw) * cosP;
+    const fy = sinP;
+    const fz = Math.sin(lookYaw) * cosP;
+
+    // Vector derecha en el plano horizontal para sostener la linterna con la mano derecha
+    const rx = -Math.sin(lookYaw), rz = Math.cos(lookYaw);
+
+    const flashPos = [camX + rx * 0.16, camY - 0.11, camZ + rz * 0.16];
+    const fYaw = lookYaw + player.flashLagYaw;
+    const fPitch = lookPitch + player.flashLagPitch;
+    const flashDir = [
+      Math.cos(fYaw) * Math.cos(fPitch),
+      Math.sin(fPitch),
+      Math.sin(fYaw) * Math.cos(fPitch)
+    ];
+
+    // Parpadeo de linterna ante peligro cercano
+    let flicker = 1.0;
+    if (gameState === 'jumpscare') {
+      flicker = Math.random() < 0.5 ? 2.4 : 0.2;
+    } else if (currentDangerIntensity > 0.25) {
+      if (Math.random() < currentDangerIntensity * 0.24) {
+        flicker = 0.15 + Math.random() * 0.55;
+      }
+    }
+    const flashPower = (flashlightOn ? 1.0 : 0.0) * flicker;
+
+    // Recopilar hasta 8 luces puntuales dinámicas (Fantasmas + Baliza Casa + Orbes cercanos)
+    const lightPosArr = new Float32Array(24);
+    const lightColArr = new Float32Array(24);
+    let lightCount = 0;
+    const addPointLight = (x, y, z, r, g, b) => {
+      if (lightCount >= 8) return;
+      const o = lightCount * 3;
+      lightPosArr[o] = x; lightPosArr[o + 1] = y; lightPosArr[o + 2] = z;
+      lightColArr[o] = r; lightColArr[o + 1] = g; lightColArr[o + 2] = b;
+      lightCount++;
+    };
+
+    for (const g of ghosts) {
+      if (g.state === 'frightened') {
+        addPointLight(g.x, 0.72, g.y, 0.35, 0.9, 2.5);
+      } else if (g.state !== 'eaten') {
+        addPointLight(g.x, 0.75, g.y, g.light[0], g.light[1], g.light[2]);
+      }
+    }
+
+    // Luz roja intermitente de la Casa de Fantasmas
+    const alarmPulse = 0.75 + 0.55 * Math.sin(elapsedTime * 4.5);
+    addPointLight(9.5, 1.05, 8.85, 2.2 * alarmPulse, 0.15, 0.15);
+
+    // Orbes de poder activos más cercanos
+    const orbPulse = 0.85 + 0.35 * Math.sin(elapsedTime * 5.0);
+    const orbCoords = [[1.5, 2.5], [17.5, 2.5], [1.5, 15.5], [17.5, 15.5]];
+    for (const [ox, oz] of orbCoords) {
+      if (pellets[Math.floor(oz)][Math.floor(ox)] === 2) {
+        addPointLight(ox, 0.42, oz, 0.35 * orbPulse, 1.45 * orbPulse, 2.3 * orbPulse);
+      }
+    }
+
+    // =======================================================================
+    // PASADA 1: RENDERIZAR ESCENA 3D PBR EN FBO
+    // =======================================================================
+    gl.bindFramebuffer(gl.FRAMEBUFFER, fboScene);
+    gl.viewport(0, 0, renderW, renderH);
+    gl.enable(gl.DEPTH_TEST);
+    gl.enable(gl.CULL_FACE);
+    gl.clearColor(0.005, 0.005, 0.008, 1.0);
+    gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+
+    gl.useProgram(progScene);
+
+    const proj = mat4Perspective((fovDeg * Math.PI) / 180, renderW / renderH, 0.06, 28.0);
+    const view = mat4LookAt([camX, camY, camZ], [camX + fx, camY + fy, camZ + fz], [0, 1, 0]);
+
+    gl.uniformMatrix4fv(uSceneLoc.proj, false, proj);
+    gl.uniformMatrix4fv(uSceneLoc.view, false, view);
+    gl.uniform1f(uSceneLoc.time, elapsedTime);
+    gl.uniform3f(uSceneLoc.camPos, camX, camY, camZ);
+    gl.uniform3fv(uSceneLoc.flashPos, flashPos);
+    gl.uniform3fv(uSceneLoc.flashDir, flashDir);
+    gl.uniform1f(uSceneLoc.flashPower, flashPower);
+    gl.uniform1i(uSceneLoc.numLights, lightCount);
+    gl.uniform3fv(uSceneLoc.lightPos, lightPosArr);
+    gl.uniform3fv(uSceneLoc.lightCol, lightColArr);
+    gl.uniform1f(uSceneLoc.powerMode, frightenedTimer > 0 ? 1.0 : 0.0);
+    gl.uniform1f(uSceneLoc.shadowsEnabled, 1.0);
+
+    gl.activeTexture(gl.TEXTURE2);
+    gl.bindTexture(gl.TEXTURE_2D, mazeTex);
+    gl.uniform1i(uSceneLoc.mazeTex, 2);
+
+    // Suelo húmedo
+    bindMaterial(materials.floorWet);
+    drawMesh(worldMeshes.floor, IDENTITY_MAT, [1, 1, 1], [0, 0, 0], 1, 0, 0.05);
+
+    // Techo
+    bindMaterial(materials.ceiling);
+    drawMesh(worldMeshes.ceil, IDENTITY_MAT, [1, 1, 1], [0, 0, 0], 1, 0, 0.05);
+
+    // Paredes ladrillo y paredes con sangre/arañazos
+    bindMaterial(materials.wallBrick);
+    drawMesh(worldMeshes.wallBrick, IDENTITY_MAT, [1, 1, 1], [0, 0, 0], 1, 0, 0.0);
+
+    bindMaterial(materials.wallBlood);
+    drawMesh(worldMeshes.wallBlood, IDENTITY_MAT, [1, 1, 1], [0, 0, 0], 1, 0, 0.0);
+
+    // Rejas de metal oxidado y tuberías
+    bindMaterial(materials.rustMetal);
+    drawMesh(worldMeshes.metal, IDENTITY_MAT, [1, 1, 1], [0, 0, 0], 1, 0, 0.72);
+
+    // Baliza roja giratoria en la puerta de la casa de fantasmas
+    const beaconMat = mat4ModelTRS(9.5, 1.18, 8.65, 0, 0, 0, 0.09, 0.09, 0.09);
+    drawMesh(unitSphere, beaconMat, [1, 0.1, 0.1], [3.5 * alarmPulse, 0.15, 0.15], 0, 0, 0, 0.1);
+
+    // Puntos y Orbes de Poder 3D (dentro de 12 unidades para máximo rendimiento)
+    for (let gy = 0; gy < MAP_H; gy++) {
+      for (let gx = 0; gx < MAP_W; gx++) {
+        const p = pellets[gy][gx];
+        if (p === 0) continue;
+        const sx = gx + 0.5, sz = gy + 0.5;
+        if ((sx - camX) ** 2 + (sz - camZ) ** 2 > 144) continue;
+
+        if (p === 1) {
+          const py = 0.24 + Math.sin(elapsedTime * 3.2 + gx + gy) * 0.025;
+          const m = mat4ModelTRS(sx, py, sz, 0, elapsedTime, 0, 1, 1, 1);
+          drawMesh(pelletSphere, m, [1.0, 0.85, 0.45], [1.15, 0.82, 0.24], 0, 0, 0, 0.2);
+        } else {
+          const py = 0.42 + Math.sin(elapsedTime * 4.2 + gx) * 0.05;
+          const mCore = mat4ModelTRS(sx, py, sz, 0, elapsedTime * 1.5, 0, 1, 1, 1);
+          drawMesh(powerSphere, mCore, [0.75, 0.95, 1.0], [0.8 * orbPulse, 2.2 * orbPulse, 3.6 * orbPulse], 0, 0, 0, 0.1);
+
+          const mRing1 = mat4ModelTRS(sx, py, sz, elapsedTime * 2.1, elapsedTime * 1.4, 0.4, 1, 1, 1);
+          drawMesh(powerRing, mRing1, [0.5, 0.9, 1.0], [0.4, 1.6, 2.8], 0, 0, 0, 0.15);
+
+          const mRing2 = mat4ModelTRS(sx, py, sz, -elapsedTime * 1.7, elapsedTime * 2.2, -0.6, 0.85, 0.85, 0.85);
+          drawMesh(powerRing, mRing2, [0.8, 0.95, 1.0], [0.5, 1.5, 2.6], 0, 0, 0, 0.15);
+        }
+      }
+    }
+
+    // Fantasmas 3D
+    for (const g of ghosts) {
+      draw3DGhost(g, gameState === 'jumpscare' && g.id === jumpscareGhost);
+    }
+
+    // =======================================================================
+    // PASADA 2: BLOOM (BRIGHT PASS + BLUR HORIZONTAL Y VERTICAL)
+    // =======================================================================
+    gl.disable(gl.DEPTH_TEST);
+    gl.disable(gl.CULL_FACE);
+    gl.bindVertexArray(quadVAO);
+
+    const bw = Math.max(120, renderW >> 2);
+    const bh = Math.max(80, renderH >> 2);
+
+    if (bloomEnabled) {
+      // Bright pass -> fboBloomA
+      gl.bindFramebuffer(gl.FRAMEBUFFER, fboBloomA);
+      gl.viewport(0, 0, bw, bh);
+      gl.useProgram(progBright);
+      gl.activeTexture(gl.TEXTURE0);
+      gl.bindTexture(gl.TEXTURE_2D, texScene);
+      gl.uniform1i(gl.getUniformLocation(progBright, 'uSceneTex'), 0);
+      gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+
+      // Horizontal blur -> fboBloomB
+      gl.bindFramebuffer(gl.FRAMEBUFFER, fboBloomB);
+      gl.useProgram(progBlur);
+      gl.bindTexture(gl.TEXTURE_2D, texBloomA);
+      gl.uniform1i(gl.getUniformLocation(progBlur, 'uTex'), 0);
+      gl.uniform2f(gl.getUniformLocation(progBlur, 'uDir'), 1.0 / bw, 0.0);
+      gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+
+      // Vertical blur -> fboBloomA
+      gl.bindFramebuffer(gl.FRAMEBUFFER, fboBloomA);
+      gl.bindTexture(gl.TEXTURE_2D, texBloomB);
+      gl.uniform2f(gl.getUniformLocation(progBlur, 'uDir'), 0.0, 1.0 / bh);
+      gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+    }
+
+    // =======================================================================
+    // PASADA 3: COMPOSITE FINAL EN PANTALLA (ACES FILMIC + CA + BLOOM)
+    // =======================================================================
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    gl.viewport(0, 0, renderW, renderH);
+    gl.useProgram(progComposite);
+
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, texScene);
+    gl.uniform1i(gl.getUniformLocation(progComposite, 'uSceneTex'), 0);
+
+    gl.activeTexture(gl.TEXTURE1);
+    gl.bindTexture(gl.TEXTURE_2D, texBloomA);
+    gl.uniform1i(gl.getUniformLocation(progComposite, 'uBloomTex'), 1);
+
+    gl.uniform1f(gl.getUniformLocation(progComposite, 'uBloomMix'), bloomEnabled ? 0.65 : 0.0);
+    gl.uniform1f(gl.getUniformLocation(progComposite, 'uDanger'), currentDangerIntensity);
+    gl.uniform1f(gl.getUniformLocation(progComposite, 'uTime'), elapsedTime);
+    gl.uniform1f(gl.getUniformLocation(progComposite, 'uJumpscare'), jsFactor);
+
+    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+    gl.bindVertexArray(null);
+  }
+
+  // =========================================================================
+  // 13. RADAR TÁCTICO Y HUD
+  // =========================================================================
+  function renderMinimap() {
+    if (!showRadar) return;
+    const cell = 8;
+    mmCtx.fillStyle = '#020b05';
+    mmCtx.fillRect(0, 0, 152, 168);
+
+    for (let y = 0; y < MAP_H; y++) {
+      for (let x = 0; x < MAP_W; x++) {
+        const m = maze[y][x];
+        if (m === 1) {
+          mmCtx.fillStyle = '#113a24';
+          mmCtx.fillRect(x * cell, y * cell, cell, cell);
+          mmCtx.strokeStyle = '#1c5c39';
+          mmCtx.strokeRect(x * cell + 0.5, y * cell + 0.5, cell - 1, cell - 1);
+        } else if (m === 2) {
+          mmCtx.fillStyle = '#991b1b';
+          mmCtx.fillRect(x * cell, y * cell + 3, cell, 2);
+        } else {
+          const p = pellets[y][x];
+          if (p === 1) {
+            mmCtx.fillStyle = '#fde047';
+            mmCtx.fillRect(x * cell + 3, y * cell + 3, 2, 2);
+          } else if (p === 2) {
+            const pulse = 2.2 + Math.sin(elapsedTime * 8) * 0.9;
+            mmCtx.fillStyle = '#38bdf8';
+            mmCtx.beginPath();
+            mmCtx.arc(x * cell + 4, y * cell + 4, pulse, 0, Math.PI * 2);
+            mmCtx.fill();
+          }
+        }
+      }
+    }
+
+    const px = player.x * cell, py = player.y * cell;
+    const sweepAngle = elapsedTime * 2.8;
+    mmCtx.strokeStyle = 'rgba(74, 222, 128, 0.24)';
+    mmCtx.lineWidth = 1;
+    mmCtx.beginPath();
+    mmCtx.moveTo(px, py);
+    mmCtx.lineTo(px + Math.cos(sweepAngle) * 48, py + Math.sin(sweepAngle) * 48);
+    mmCtx.stroke();
+
+    if (showGhostsOnRadar) {
+      for (const g of ghosts) {
+        mmCtx.fillStyle = g.state === 'eaten' ? '#ffffff' : g.state === 'frightened' ? '#38bdf8' : g.color;
+        mmCtx.beginPath();
+        mmCtx.arc(g.x * cell, g.y * cell, 3.2, 0, Math.PI * 2);
+        mmCtx.fill();
+      }
+    }
+
+    mmCtx.fillStyle = 'rgba(255, 235, 130, 0.26)';
+    mmCtx.beginPath();
+    mmCtx.moveTo(px, py);
+    mmCtx.arc(px, py, 24, player.angle - 0.55, player.angle + 0.55);
+    mmCtx.closePath();
+    mmCtx.fill();
+
+    mmCtx.fillStyle = '#facc15';
+    mmCtx.beginPath();
+    mmCtx.arc(px, py, 3, 0, Math.PI * 2);
+    mmCtx.fill();
+  }
+
+  function addScore(pts) {
+    score += pts;
+    if (score > highScore) {
+      highScore = score;
+      localStorage.setItem('pacman_horror_hi', String(highScore));
+    }
+  }
+
+  function updateHUD() {
+    document.getElementById('hud-score').textContent = score;
+    document.getElementById('hud-hi').textContent = highScore;
+    document.getElementById('hud-level').textContent = level;
+    document.getElementById('hud-pellets').textContent = remainingPellets;
+    document.getElementById('menu-hi-badge').textContent = `RÉCORD: ${highScore}`;
+
+    const pct = totalPellets > 0 ? (remainingPellets / totalPellets) * 100 : 0;
+    document.getElementById('orbs-progress-fill').style.width = `${pct.toFixed(1)}%`;
+
+    const livesBox = document.getElementById('lives-icons');
+    livesBox.innerHTML = '';
+    for (let i = 0; i < lives; i++) {
+      const icon = document.createElement('span');
+      icon.className = 'life-icon';
+      livesBox.appendChild(icon);
+    }
+  }
+
+  let centerMsgTimeout = null;
+  function showCenterMessage(text, ms = 1800) {
+    const el = document.getElementById('center-msg');
+    el.textContent = text;
+    el.style.opacity = '1';
+    if (centerMsgTimeout) clearTimeout(centerMsgTimeout);
+    centerMsgTimeout = setTimeout(() => { el.style.opacity = '0'; }, ms);
+  }
+
+  let bonusTimeout = null;
+  function showFloatingBonus(text) {
+    const el = document.getElementById('floating-bonus');
+    el.textContent = text;
+    el.style.opacity = '1';
+    if (bonusTimeout) clearTimeout(bonusTimeout);
+    bonusTimeout = setTimeout(() => { el.style.opacity = '0'; }, 950);
+  }
+
+  function triggerScreenFlash(rgba) {
+    const fl = document.getElementById('flash-overlay');
+    fl.style.background = rgba;
+    setTimeout(() => { fl.style.background = 'rgba(255,255,255,0)'; }, 120);
+  }
+
+  // =========================================================================
+  // 14. BUCLE PRINCIPAL (60 FPS)
+  // =========================================================================
+  initMaze();
+  resetEntities();
+  updateHUD();
+
+  let lastTime = performance.now();
+
+  function gameLoop(now) {
+    requestAnimationFrame(gameLoop);
+    const dt = Math.min(0.05, (now - lastTime) / 1000);
+    lastTime = now;
+    elapsedTime += dt;
+
+    if (gameState === 'menu') {
+      player.angle += dt * 0.18;
+      player.pitch = -0.05 + Math.sin(elapsedTime * 0.4) * 0.04;
+      player.bobOffsetY = Math.sin(elapsedTime * 1.4) * 0.012;
+      renderWebGL3D();
+      return;
+    }
+
+    if (gameState === 'ready') {
+      readyTimer -= dt;
+      if (keys['ArrowLeft'] || keys['KeyQ']) player.angle -= 2.4 * dt;
+      if (keys['ArrowRight'] || keys['KeyE']) player.angle += 2.4 * dt;
+      if (readyTimer <= 0) gameState = 'playing';
+      renderWebGL3D();
+      renderMinimap();
+      return;
+    }
+
+    if (gameState === 'playing') {
+      updatePlayer(dt);
+      if (gameState === 'playing') updateGhosts(dt);
+
+      const mins = String(Math.floor(runTimeSec / 60)).padStart(2, '0');
+      const secs = String(Math.floor(runTimeSec % 60)).padStart(2, '0');
+      document.getElementById('hud-clock').textContent = `${mins}:${secs}`;
+
+      renderWebGL3D();
+      renderMinimap();
+      return;
+    }
+
+    if (gameState === 'jumpscare') {
+      jumpscareTimer -= dt;
+      renderWebGL3D();
+      if (jumpscareTimer <= 0) {
+        lives--;
+        updateHUD();
+        if (lives <= 0) {
+          gameState = 'gameover';
+          audio.updateMusicTension(0, false);
+          if (document.pointerLockElement === canvas && document.exitPointerLock) document.exitPointerLock();
+          const mins = String(Math.floor(runTimeSec / 60)).padStart(2, '0');
+          const secs = String(Math.floor(runTimeSec % 60)).padStart(2, '0');
+          document.getElementById('gameover-stats').innerHTML = `
+            <div class="stat-box"><div class="k">Puntuación</div><div class="v mono">${score}</div></div>
+            <div class="stat-box"><div class="k">Récord</div><div class="v mono" style="color:#fca5a5;">${highScore}</div></div>
+            <div class="stat-box"><div class="k">Nivel Alcanzado</div><div class="v mono">${level}</div></div>
+            <div class="stat-box"><div class="k">Fantasmas Devorados</div><div class="v mono" style="color:#7dd3fc;">${ghostsEatenTotal}</div></div>
+            <div class="stat-box" style="grid-column:span 2;"><div class="k">Tiempo Sobrevivido</div><div class="v mono" style="color:#e2d4d4;">${mins}:${secs}</div></div>
+          `;
+          document.getElementById('gameover-screen').style.display = 'flex';
+        } else {
+          resetEntities();
+          beginReadyPhase(`TE QUEDAN ${lives} ${lives === 1 ? 'VIDA' : 'VIDAS'}...`);
+        }
+      }
+      return;
+    }
+
+    if (gameState === 'levelclear') {
+      levelClearTimer -= dt;
+      renderWebGL3D();
+      renderMinimap();
+      if (levelClearTimer <= 0) startNextLevel();
+      return;
+    }
+
+    if (gameState === 'paused' || gameState === 'gameover') {
+      renderWebGL3D();
+      renderMinimap();
+    }
+  }
+
+  requestAnimationFrame(gameLoop);
+})();
+</script>
+</body>
+</html>
