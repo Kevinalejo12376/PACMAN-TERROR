@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>NEXUS BREACH // Investigación de Ciberseguridad 3D</title>
-<script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<script src="./peerjs.min.js"></script>
 <style>
   :root {
     --bg-deep: #050811;
@@ -1567,15 +1567,58 @@
     el.style.color = col;
   }
 
-  function hostRoom() {
+  const PEER_CONFIG = {
+    debug: 1,
+    config: {
+      iceServers: [
+        { urls: 'stun:stun.l.google.com:19302' },
+        { urls: 'stun:stun1.l.google.com:19302' },
+        { urls: 'stun:stun2.l.google.com:19302' }
+      ]
+    }
+  };
+
+  function loadScriptOnce(url) {
+    return new Promise((resolve) => {
+      const s = document.createElement('script');
+      s.src = url;
+      s.async = true;
+      s.onload = () => resolve(!!window.Peer);
+      s.onerror = () => resolve(false);
+      document.head.appendChild(s);
+    });
+  }
+
+  async function ensurePeerLoaded() {
+    if (window.Peer) return true;
+    setNetStatus('CARGANDO RED P2P...', '#fbbf24');
+    const sources = [
+      './peerjs.min.js',
+      'https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js',
+      'https://cdnjs.cloudflare.com/ajax/libs/peerjs/1.5.4/peerjs.min.js',
+      'https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js'
+    ];
+    for (const src of sources) {
+      const ok = await loadScriptOnce(src);
+      if (ok && window.Peer) return true;
+    }
+    return false;
+  }
+
+  async function hostRoom(retryCount = 0) {
+    const tries = typeof retryCount === 'number' ? retryCount : 0;
     sfx.init();
-    if (!window.Peer) { setNetStatus('SIN PEERJS (USA MODO SOLO IA)', '#fbbf24'); return; }
+    const hasPeer = await ensurePeerLoaded();
+    if (!hasPeer) {
+      setNetStatus('SIN CONEXIÓN P2P (USA MODO SOLO IA)', '#fbbf24');
+      return;
+    }
     isHost = true;
     roomCode = 'NX' + Math.floor(1000 + Math.random() * 9000);
     if (peer) peer.destroy();
     setNetStatus('CONECTANDO...', '#fbbf24');
 
-    peer = new Peer('nexuscorp-' + roomCode);
+    peer = new Peer('nexuscorp-' + roomCode, PEER_CONFIG);
     peer.on('open', () => {
       setNetStatus('HOST ONLINE', '#34d399');
       document.getElementById('room-info-box').style.display = 'block';
@@ -1593,21 +1636,35 @@
         });
       });
     });
-    peer.on('error', (err) => setNetStatus('ERROR RED: ' + err.type, '#f43f5e'));
+    peer.on('error', (err) => {
+      if (err && err.type === 'unavailable-id' && tries < 3) {
+        hostRoom(tries + 1);
+        return;
+      }
+      setNetStatus('ERROR RED: ' + (err?.type || 'desconocido'), '#f43f5e');
+    });
   }
 
-  function joinRoom() {
+  async function joinRoom() {
     sfx.init();
-    if (!window.Peer) { setNetStatus('SIN PEERJS (USA MODO SOLO IA)', '#fbbf24'); return; }
+    const hasPeer = await ensurePeerLoaded();
+    if (!hasPeer) {
+      setNetStatus('SIN CONEXIÓN P2P (USA MODO SOLO IA)', '#fbbf24');
+      return;
+    }
     const code = document.getElementById('inp-room-code').value.trim().toUpperCase();
     if (!code) return;
     isHost = false; roomCode = code;
     if (peer) peer.destroy();
     setNetStatus('BUSCANDO SALA...', '#fbbf24');
 
-    peer = new Peer();
+    peer = new Peer(PEER_CONFIG);
     peer.on('open', (id) => {
+      const oldId = myId;
       myId = id;
+      const localSelf = players.find(p => p.id === oldId);
+      if (localSelf) localSelf.id = id;
+
       const name = (document.getElementById('inp-name').value || 'Especialista').trim();
       hostConn = peer.connect('nexuscorp-' + code, { reliable: true });
       hostConn.on('open', () => {
@@ -1623,7 +1680,7 @@
       hostConn.on('data', (msg) => handleMessageFromHost(msg));
       hostConn.on('close', () => setNetStatus('DESCONECTADO DEL HOST', '#f43f5e'));
     });
-    peer.on('error', () => setNetStatus('SALA NO ENCONTRADA', '#f43f5e'));
+    peer.on('error', (err) => setNetStatus(err?.type === 'peer-unavailable' ? 'SALA NO ENCONTRADA' : 'ERROR RED: ' + (err?.type || 'desconocido'), '#f43f5e'));
   }
 
   function broadcastToClients(msg) {
@@ -3633,7 +3690,7 @@
     render3DScene();
   }
 
-  requestAnimationFrame(loop);
+  requestAnimationFrame(loop);  
 })();
 </script>
 </body>
